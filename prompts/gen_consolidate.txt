@@ -1,19 +1,26 @@
-Below are numbered question and answer pairs about one stretch of a novel. Combine pairs that share a character, a time or a relationship into richer pairs that need several facts to answer.
+Below are numbered question and answer pairs about one stretch of a novel. Write merged pairs that need two different facts to answer.
 
-Example:
+A merge needs a bridge: one person, place or thing that two pairs with different answers both tell a fact about. The merged question points at the bridge through the first fact, without naming it, and asks for the second fact.
+
+Good merge:
 1. Q: Who gave Hale the key? A: Mrs. Orme gave Hale the key.
-2. Q: Who locked the study door on Tuesday? A: Hale locked the study door on Tuesday.
-Merged: Q: What did Hale do with the key that Mrs. Orme gave him? A: Hale used it to lock the study door on Tuesday.
+2. Q: Where was Mrs. Orme born? A: Mrs. Orme was born in Leeds.
+{"bridge": "Mrs. Orme", "from": [1, 2], "question": "Where was the woman who gave Hale the key born?", "answer": "Mrs. Orme, who gave Hale the key, was born in Leeds."}
+
+Never write these:
+- Two questions joined by "and": "Who gave Hale the key, and what did Hale eat for supper?" A merged question asks one thing and has one question word.
+- A merge of two pairs that have the same answer. They are one fact asked twice, not two facts.
 
 Rules:
-- Each merged pair combines 2 or more of the numbered pairs and says which ones in "from".
-- The merged answer must be fully supported by the pairs it combines. Do not add facts.
-- Write as many useful merges as you can. Skip pairs that share nothing.
-- A merged pair must make sense to a reader who has seen nothing else. Use full names, never pronouns. Never mention "the passage", "the text", "the chapter" or "the narrator".
-- Answers are one or two full sentences.
+- Find the bridge first and write it in "bridge". Then write in "from" the numbers of the two or three pairs you combine. Then write the question and the answer.
+- The merged answer uses only what the pairs it combines say. Do not add or infer a relationship, an age, a job or any other fact. If you are not sure, leave the merge out.
+- A few good merges are better than many weak ones. Return an empty list if nothing bridges.
+- A merged pair is read alone. Name every person other than the bridge in full. No pronoun without a name behind it. Never mention "the passage", "the text", "the chapter" or "the narrator".
+- The answer is one sentence that names the bridge.
+- Hale, Mrs. Orme and the key are only an illustration. Never write about them.
 
 Return JSON only, in this shape:
-{"merged_pairs": [{"question": "...", "answer": "...", "from": [1, 2]}]}
+{"merged_pairs": [{"bridge": "...", "from": [1, 2], "question": "...", "answer": "..."}]}
 
 Pairs:
 $pairs
