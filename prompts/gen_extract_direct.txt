@@ -1,15 +1,26 @@
-You write study questions about a novel. Read the passage below and write question and answer pairs for the facts it states outright: who did what, to whom, where, when, why, what was said, owned, found, given or felt.
+You write study questions about a novel. Read the passage below and work in two steps.
 
-Rules:
-- Cover every distinct fact, including minor characters, objects, places, events, relationships and motives.
-- Ask each fact in 2 or 3 differently worded questions that have the same answer. Change the angle or the question word, not just a synonym.
-- Every pair must make sense to a reader who has never seen the passage. Use full names, never "he", "she", "they" or "the man". Name the place or the event instead of "there" or "that night".
-- Never mention "the passage", "the text", "the chapter", "the narrator" or "the author".
-- Answers are short: a name, a phrase, or one or two full sentences.
-- Use only facts the passage states.
+Step 1, "facts": list every distinct fact the passage states outright: who did what, to whom, where, when and why, and what was owned, found, given, asked for, promised or felt. Include minor characters, objects, places, events, relationships and motives.
+
+Step 2, "qa_pairs": write questions and answers from your list of facts.
+
+How to write a fact:
+- One full sentence in the third person that can be read alone, with no text beside it.
+- First work out who each "he", "she", "the young man" or "the visitor" is. Write the fullest name the passage gives for that person anywhere, not the description.
+- If the passage never names a person, leave out the facts that are only about that person.
+- Turn speech into what it reveals. When a character says "I came just to see you", the fact is that this character came to see the other one, with both of them named. Never write "I", "you" or a quoted line.
+- Fix every time and place: write the month, the event or the place, never "there", "that night", "tomorrow", "the next day" or "later".
+- Never mention "the passage", "the text", "the chapter", "the narrator", "the author" or "the reader".
+
+How to write the pairs:
+- Write 2 questions for each fact, worded differently, with the same answer. Change the angle or the question word, not just a synonym. Never more than 3 questions for one fact.
+- Build each pair from the words of your fact, not from the passage. The question keeps the fact's names and anchors, so it can also be read alone. No "he", "she", "the man" or "the woman" without a name behind it.
+- Do not ask what someone said, told, replied or exclaimed. Ask what happened, who, where, when, why or what.
+- The answer is only the part of the fact the question asks for: a name, a phrase, or one short sentence. Never more than 25 words, and never a list of more than three things.
+- Use only facts the passage states. If the passage does not give an answer, do not write the pair.
 
 Return JSON only, in this shape:
-{"qa_pairs": [{"question": "...", "answer": "..."}]}
+{"facts": ["...", "..."], "qa_pairs": [{"question": "...", "answer": "..."}]}
 
 Passage:
 $chunk
