@@ -10,7 +10,7 @@ import httpx
 
 Messages = list[dict[str, str]]
 TIMEOUT = 600.0
-MAX_REPLY_TOKENS = 4096  # stops runaway JSON output that would hit TIMEOUT
+MAX_REPLY_TOKENS = 8192  # stops runaway JSON output that would hit TIMEOUT
 
 
 class LLMClient(Protocol):
@@ -49,7 +49,10 @@ class OllamaClient:
             body["format"] = "json"
         resp = self._http.post("/api/chat", json=body)
         resp.raise_for_status()
-        return resp.json()["message"]["content"]
+        data = resp.json()
+        if data.get("done_reason") == "length":  # raised before CachedClient stores it
+            raise ValueError("reply hit the length cap")
+        return data["message"]["content"]
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         resp = self._http.post("/api/embed", json={"model": self.model, "input": texts})

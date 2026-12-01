@@ -120,3 +120,12 @@ def test_ollama_embed_request_shape():
     assert client.embed(["a", "b"]) == [[1.0, 0.0], [0.0, 1.0]]
     assert seen["path"] == "/api/embed"
     assert seen["body"] == {"model": "e", "input": ["a", "b"]}
+
+
+def test_ollama_rejects_a_reply_cut_off_by_the_length_cap():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"message": {"content": '{"a":'}, "done_reason": "length"})
+
+    client = OllamaClient("m", transport=httpx.MockTransport(handler))
+    with pytest.raises(ValueError, match="length cap"):
+        client.chat(MSGS)
