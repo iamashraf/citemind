@@ -31,6 +31,7 @@ def parse_cross(obj: Any, offered: set[str], anchor_chunk: str) -> list[dict[str
         if (
             item.get("type") in CROSS_TYPES
             and isinstance(src, list)
+            and all(isinstance(c, str) for c in src)
             and anchor_chunk in src
             and set(src) <= offered
             and len(set(src)) >= 2

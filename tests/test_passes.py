@@ -155,6 +155,16 @@ def test_parse_cross_checks_type_and_sources():
     assert [o["source_chunks"] for o in out] == [["c_0001", "c_0003"]]
 
 
+def test_parse_cross_skips_an_item_with_unhashable_sources():
+    good = {"type": "converging_clues", "question": "q", "answer": "a"}
+    items = [
+        {**good, "source_chunks": ["c_0001", ["c_0003"]]},
+        {**good, "source_chunks": ["c_0001", "c_0003"]},
+    ]
+    out = cross.parse_cross({"cross_pairs": items}, {"c_0001", "c_0003"}, "c_0001")
+    assert [o["source_chunks"] for o in out] == [["c_0001", "c_0003"]]
+
+
 def test_cross_pairs_anchor_with_other_chapters_only():
     given = [
         qa("p1_000001", "Who found the key?", "Hale", "c_0001", pass_no=3),
