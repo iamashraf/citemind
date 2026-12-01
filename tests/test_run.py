@@ -78,9 +78,18 @@ def test_all_passes_write_files_and_report(tmp_path):
     report = run.run(Generator(FnLLM(fake_model)), CHUNKS, tmp_path)
     assert (tmp_path / "final.jsonl").exists()
     text = "\n".join(report)
-    for needle in ("pass 1: 6", "pass 2:", "pass 3 drop rate:", "pass 4:", "pass 5: 0", "final:"):
+    assert "pass 2:" not in text and not (tmp_path / "pass2.jsonl").exists()
+    for needle in ("pass 1: 6", "pass 3 drop rate:", "pass 4:", "pass 5: 0", "final:"):
         assert needle in text
     assert "direct 3, indirect 3" in text
+
+
+def test_pass_3_reads_pass_2_only_when_its_file_exists(tmp_path):
+    run.run(Generator(FnLLM(fake_model)), CHUNKS, tmp_path, only=1)
+    merged = QA("p2_000001", "What did Hale find and open?", "A key", QAType.MERGED, ["c_0001"], 2)
+    records.write_qa(tmp_path / "pass2.jsonl", [merged])
+    report = run.run(Generator(FnLLM(fake_model)), CHUNKS, tmp_path, only=3)
+    assert "of 7" in "\n".join(report)
 
 
 def verified(id, question, chunk):
