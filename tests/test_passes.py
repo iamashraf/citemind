@@ -81,7 +81,7 @@ def verify_llm(fixes_needed):
     state = {"fixes": 0}
 
     def reply(prompt, opts):
-        if "Decide whether" in prompt:
+        if "is_self_contained" in prompt:
             return json.dumps({"is_self_contained": "VAGUE" not in prompt})
         state["fixes"] += 1
         vague = state["fixes"] % fixes_needed != 0 if fixes_needed else True
@@ -108,7 +108,7 @@ def test_verify_keeps_clean_pairs_fixes_fixable_and_drops_hopeless():
 
 def test_verify_stops_when_a_fix_returns_the_pair_unchanged():
     def reply(prompt, opts):
-        if "Decide whether" in prompt:
+        if "is_self_contained" in prompt:
             return json.dumps({"is_self_contained": False})
         return json.dumps({"question": "q", "answer": "a"})
 
@@ -119,7 +119,7 @@ def test_verify_stops_when_a_fix_returns_the_pair_unchanged():
 
 def test_verify_rejects_a_fix_that_leaks_the_source():
     def reply(prompt, opts):
-        if "Decide whether" in prompt:
+        if "is_self_contained" in prompt:
             return json.dumps({"is_self_contained": True})
         return json.dumps({"question": "Fixed", "answer": "a"})
 

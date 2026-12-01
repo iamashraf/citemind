@@ -57,7 +57,7 @@ def test_build_final_merges_passes_dedupes_and_renumbers(tmp_path):
 
 def fake_model(prompt, opts):
     """Answers every pass's prompt with one plausible JSON reply."""
-    if "Decide whether" in prompt:
+    if "is_self_contained" in prompt:
         return json.dumps({"is_self_contained": "Q-bad" not in prompt})
     if "not self-contained" in prompt:
         return json.dumps({"question": "Fixed question", "answer": "a"})
