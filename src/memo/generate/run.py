@@ -21,8 +21,8 @@ PASSES: dict[int, Callable[[Generator, list[Chunk], Path], list[QA]]] = {
     1: lambda gen, chunks, d: extract.run(gen, chunks),
     2: lambda gen, chunks, d: consolidate.run(gen, chunks, _read(d, 1)),
     3: lambda gen, chunks, d: verify.run(gen, chunks, _read(d, 1) + _read(d, 2)),
-    4: lambda gen, chunks, d: surface.run(gen, _read(d, 3)),
-    5: lambda gen, chunks, d: cross.run(gen, chunks, _read(d, 3)),
+    4: lambda gen, chunks, d: verify.keep_standalone(gen, surface.run(gen, _read(d, 3))),
+    5: lambda gen, chunks, d: verify.keep_standalone(gen, cross.run(gen, chunks, _read(d, 3))),
 }
 
 

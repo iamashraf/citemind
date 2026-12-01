@@ -83,6 +83,53 @@ def test_all_passes_write_files_and_report(tmp_path):
     assert "direct 3, indirect 3" in text
 
 
+def verified(id, question, chunk):
+    return QA(id, question, "Hale", QAType.DIRECT, [chunk], 3)
+
+
+def test_pass_4_rows_go_through_the_standalone_check_once(tmp_path):
+    records.write_qa(tmp_path / "pass3.jsonl", [verified("p3_1", "Who found the key?", "c_0001")])
+    entity = {"entity_pairs": [
+        {"question": "Q-bad who?", "answer": "e"},
+        {"question": "Who kept the key?", "answer": "e"},
+    ]}  # fmt: skip
+
+    def model(prompt, opts):
+        return json.dumps(entity) if "entity-surfacing" in prompt else fake_model(prompt, opts)
+
+    llm = FnLLM(model)
+    run.run(Generator(llm), CHUNKS, tmp_path, only=4)
+    assert [r.question for r in read_qa(tmp_path / "pass4.jsonl")] == ["Who kept the key?"]
+    assert llm.calls == 1 + 2  # the pass call, then one check per row and no fix calls
+
+
+def test_pass_5_runs_through_run_and_drops_rows_that_fail_the_check(tmp_path):
+    given = [
+        verified("p3_1", "Who found the key?", "c_0001"),
+        verified("p3_2", "What did Orme lose?", "c_0003"),
+    ]
+    records.write_qa(tmp_path / "pass3.jsonl", given)
+    links = [
+        {"type": "converging_clues", "question": "Who links the key and the ring?", "answer": "A"},
+        {"type": "parallel_property", "question": "Q-bad both?", "answer": "A"},
+    ]
+
+    def model(prompt, opts):
+        if "Anchor:" not in prompt:
+            return fake_model(prompt, opts)
+        anchored = "c_0001" in prompt.split("Anchor:")[1].split("Candidates:")[0]
+        sources = ["c_0001", "c_0003"] if anchored else []
+        return json.dumps({"cross_pairs": [{**item, "source_chunks": sources} for item in links]})
+
+    report = run.run(Generator(FnLLM(model)), CHUNKS, tmp_path, only=5)
+    out = read_qa(tmp_path / "pass5.jsonl")
+    assert [(r.question, r.type, r.pass_no) for r in out] == [
+        ("Who links the key and the ring?", QAType.CONVERGING_CLUES, 5)
+    ]
+    assert "pass 5: 1 (converging_clues 1)" in report
+    assert [r.pass_no for r in read_qa(tmp_path / "final.jsonl")] == [3, 3, 5]
+
+
 def test_single_pass_reads_previous_file(tmp_path):
     run.run(Generator(FnLLM(fake_model)), CHUNKS, tmp_path, only=1)
     assert len(read_qa(tmp_path / "pass1.jsonl")) == 6
