@@ -103,9 +103,9 @@ class CachedClient:
         return response
 
 
-def make_client(backend: str, model: str) -> LLMClient:
+def make_client(backend: str, model: str, num_ctx: int = 8192) -> LLMClient:
     if backend == "ollama":
-        return OllamaClient(model)
+        return OllamaClient(model, num_ctx=num_ctx)
     if backend == "openai":
         return OpenAIClient(model)
     raise ValueError(f"unknown backend: {backend}")

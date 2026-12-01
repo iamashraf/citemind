@@ -8,9 +8,11 @@ import typer
 from memo import ask as ask_mod
 from memo import corpus, models, rag
 from memo.config import DEFAULT_PATH, load_config
-from memo.llm import OllamaClient
+from memo.generate import generator, records, run
+from memo.llm import CachedClient, OllamaClient, make_client
 
 CHUNKS_PATH = Path("data/corpus/chunks.jsonl")
+GEN_NUM_CTX = 16384  # pass 2 and 4 prompts list dozens of pairs
 
 app = typer.Typer(
     help="Teach a small local model one novel and compare it with RAG.", no_args_is_help=True
@@ -87,6 +89,25 @@ def index() -> None:
         typer.echo(f"Embedding failed: {err}", err=True)
         raise typer.Exit(1) from err
     typer.echo(f"Index {'rebuilt' if rebuilt else 'is up to date'}: {rag.INDEX_PATH}")
+
+
+@app.command()
+def gen(
+    pass_no: Annotated[
+        int | None, typer.Option("--pass", min=1, max=5, help="Run only this pass.")
+    ] = None,
+    workers: Annotated[int, typer.Option(help="Parallel generator calls.")] = 1,
+) -> None:
+    """Generate question and answer pairs; writes data/qa/final.jsonl."""
+    cfg = load_config(DEFAULT_PATH).generator
+    client = CachedClient(make_client(cfg.backend, cfg.model, num_ctx=GEN_NUM_CTX))
+    gen_ = generator.Generator(client, workers=workers)
+    try:
+        report = run.run(gen_, corpus.read_chunks(CHUNKS_PATH), records.QA_DIR, pass_no)
+    except httpx.HTTPError as err:
+        typer.echo(f"Generator call failed (rerun to resume): {err}", err=True)
+        raise typer.Exit(1) from err
+    typer.echo("\n".join(report))
 
 
 @app.command()
