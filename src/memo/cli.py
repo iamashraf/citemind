@@ -1,9 +1,11 @@
+import json
 from pathlib import Path
 from typing import Annotated
 
 import httpx
 import typer
 
+from memo import ask as ask_mod
 from memo import corpus, models, rag
 from memo.config import DEFAULT_PATH, load_config
 from memo.llm import OllamaClient
@@ -85,3 +87,23 @@ def index() -> None:
         typer.echo(f"Embedding failed: {err}", err=True)
         raise typer.Exit(1) from err
     typer.echo(f"Index {'rebuilt' if rebuilt else 'is up to date'}: {rag.INDEX_PATH}")
+
+
+@app.command()
+def ask(
+    question: str,
+    mode: Annotated[ask_mod.Mode, typer.Option(help="How to answer.")] = ask_mod.Mode.RAG,
+    trace: Annotated[bool, typer.Option(help="Include the retrieved chunks or calls.")] = False,
+) -> None:
+    """Answer one question and print the result as JSON."""
+    try:
+        result = ask_mod.answer(question, mode, load_config(DEFAULT_PATH))
+    except ask_mod.ModeUnavailable as err:
+        typer.echo(f"Mode {mode.value} is unavailable: {err.reason}", err=True)
+        raise typer.Exit(1) from err
+    except httpx.HTTPError as err:
+        typer.echo(f"Cannot reach Ollama: {err}", err=True)
+        raise typer.Exit(1) from err
+    if not trace:
+        del result["trace"]
+    typer.echo(json.dumps(result, indent=2))
