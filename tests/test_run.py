@@ -38,6 +38,14 @@ def test_dedupe_catches_a_long_question_with_several_added_words():
     assert [r.id for r in dedupe([a, b])] == ["1"]
 
 
+def test_dedupe_keeps_a_same_question_with_a_different_answer():
+    q = "What does Larcher say he will do if the woman asks someone else?"
+    a = qa("1", q, "He will be insulted")
+    b = qa("2", q, "Turn pale and seize her hand")
+    c = qa("3", q, "He will be insulted.")
+    assert [r.id for r in dedupe([a, b, c])] == ["1", "2"]
+
+
 def test_build_final_merges_passes_dedupes_and_renumbers(tmp_path):
     records.write_qa(tmp_path / "pass3.jsonl", [qa("p1_000001", "Who found the key?")])
     records.write_qa(tmp_path / "pass4.jsonl", [qa("p4_000001", "Who found the key?")])
