@@ -5,7 +5,7 @@ import pytest
 
 from fakes import FnLLM
 from memo.generate.generator import Generator, load_prompt, parse_pairs
-from memo.generate.records import QA, QAType, is_clean, read_qa, write_qa
+from memo.generate.records import QA, QAType, build, is_clean, read_qa, write_qa
 from memo.llm import CachedClient
 
 GOOD = json.dumps({"qa_pairs": [{"question": "Who?", "answer": "Larcher"}]})
@@ -85,6 +85,16 @@ def test_load_prompt_substitutes_and_keeps_json_braces(tmp_path, monkeypatch):
 )
 def test_is_clean(q, a, ok):
     assert is_clean(q, a) is ok
+
+
+def test_build_drops_long_answers_and_refusals():
+    rows = [
+        ("Who found the key?", "Hale found it.", QAType.DIRECT, ["c_0001"]),
+        ("What happened?", "word " * 41, QAType.DIRECT, ["c_0001"]),
+        ("Who owned the ring?", "Hale does not mention a ring.", QAType.DIRECT, ["c_0001"]),
+        ("Who is Hale?", "It does not say.", QAType.DIRECT, ["c_0001"]),
+    ]
+    assert [r.question for r in build(1, rows)] == ["Who found the key?"]
 
 
 def test_jsonl_round_trip_and_atomic_write(tmp_path):

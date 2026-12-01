@@ -11,6 +11,8 @@ QA_DIR = Path("data/qa")
 
 # A question or answer that points at the source instead of standing alone.
 LEAK = re.compile(r"\bc_\d{2,}\b|\b(?:passages?|texts?|chapters?|excerpts?|narrator)\b", re.I)
+REFUSAL = re.compile(r"\bdoes not (?:mention|say|state)\b", re.I)
+MAX_ANSWER_WORDS = 40
 
 
 class QAType(StrEnum):
@@ -61,9 +63,15 @@ def write_qa(path: Path, records: list[QA]) -> None:
 
 
 def build(pass_no: int, rows: Iterable[tuple[str, str, QAType, list[str]]]) -> list[QA]:
-    """Number rows as records, dropping any whose question or answer leaks the source."""
+    """Number rows as records, dropping leaks, refusals and answers over MAX_ANSWER_WORDS."""
     kept = [(q.strip(), a.strip(), t, src) for q, a, t, src in rows]
-    kept = [r for r in kept if is_clean(r[0], r[1])]
+    kept = [
+        r
+        for r in kept
+        if is_clean(r[0], r[1])
+        and len(r[1].split()) <= MAX_ANSWER_WORDS
+        and not REFUSAL.search(r[1])
+    ]
     return [
         QA(f"p{pass_no}_{i:06d}", q, a, t, src, pass_no) for i, (q, a, t, src) in enumerate(kept, 1)
     ]
