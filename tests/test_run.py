@@ -31,6 +31,13 @@ def test_dedupe_drops_near_duplicates_keeps_distinct():
     assert [r.id for r in dedupe([a, b, c, d])] == ["1", "3", "4"]
 
 
+def test_dedupe_catches_a_long_question_with_several_added_words():
+    base = " ".join(f"w{i}" for i in range(25))
+    a = qa("1", base)
+    b = qa("2", base + " extra added words here")  # Jaccard 25/29 = 0.86
+    assert [r.id for r in dedupe([a, b])] == ["1"]
+
+
 def test_build_final_merges_passes_dedupes_and_renumbers(tmp_path):
     records.write_qa(tmp_path / "pass3.jsonl", [qa("p1_000001", "Who found the key?")])
     records.write_qa(tmp_path / "pass4.jsonl", [qa("p4_000001", "Who found the key?")])

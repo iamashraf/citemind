@@ -1,5 +1,6 @@
 """Remove near-duplicate questions and build the final training file."""
 
+import math
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -17,14 +18,15 @@ def dedupe(records: list[QA]) -> list[QA]:
     """Keep the first of each group of near-identical questions.
 
     Only questions sharing one of the new question's rarest words are compared, so this stays
-    fast at ten thousand pairs.
+    fast at ten thousand pairs. A match at THRESHOLD lacks at most len(w) - ceil(THRESHOLD * len(w))
+    of the new words, so probing one more than that finds every match.
     """
     kept: list[QA] = []
     kept_words: list[frozenset[str]] = []
     index: dict[str, list[int]] = defaultdict(list)
     for qa in records:
         w = words(qa.question)
-        probe = sorted(w, key=lambda x: len(index[x]))[:3]
+        probe = sorted(w, key=lambda x: len(index[x]))[: len(w) - math.ceil(THRESHOLD * len(w)) + 1]
         near = {i for x in probe for i in index[x]}
         if any(len(w & kept_words[i]) / len(w | kept_words[i]) >= THRESHOLD for i in near):
             continue
