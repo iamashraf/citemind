@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 
+from memo.corpus import Chunk
 from memo.llm import LLMClient
 
 log = logging.getLogger(__name__)
@@ -20,6 +21,15 @@ RETRY_PAUSE_S = 2.0
 
 def load_prompt(name: str, **values: str) -> str:
     return Template((PROMPTS_DIR / f"{name}.txt").read_text()).substitute(values)
+
+
+def earlier_text(chunks: list[Chunk]) -> dict[str, str]:
+    """Map each chunk id to the full text of the chunk before it ("(none)" for the first)."""
+    out, previous = {}, "(none)"
+    for c in chunks:
+        out[c.chunk_id] = previous
+        previous = c.text
+    return out
 
 
 def parse_pairs(obj: Any, key: str) -> list[dict[str, str]]:

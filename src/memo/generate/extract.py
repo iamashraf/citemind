@@ -2,17 +2,21 @@
 
 from memo.corpus import Chunk
 
-from .generator import Generator, load_prompt, parse_pairs
+from .generator import Generator, earlier_text, load_prompt, parse_pairs
 from .records import QA, QAType, build
 
 KINDS = {"direct": QAType.DIRECT, "indirect": QAType.INDIRECT}
 
 
 def run(gen: Generator, chunks: list[Chunk]) -> list[QA]:
+    earlier = earlier_text(chunks)
+
     def one(chunk: Chunk) -> list[tuple[str, str, QAType, list[str]]]:
         rows = []
         for kind, qa_type in KINDS.items():
-            prompt = load_prompt(f"gen_extract_{kind}", chunk=chunk.text)
+            prompt = load_prompt(
+                f"gen_extract_{kind}", chunk=chunk.text, context=earlier[chunk.chunk_id]
+            )
             for p in gen.call(prompt, lambda o: parse_pairs(o, "qa_pairs")) or []:
                 rows.append((p["question"], p["answer"], qa_type, [chunk.chunk_id]))
         return rows

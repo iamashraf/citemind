@@ -6,8 +6,8 @@ Step 2, "qa_pairs": write questions and answers from your list of facts.
 
 How to write a fact:
 - One full sentence in the third person that can be read alone, with no text beside it.
-- First work out who each "he", "she" or description of a person is. Write the fullest name the passage gives for that person anywhere, not the description.
-- If the passage never names a person, leave out the facts that are only about that person.
+- First work out who each "he", "she" or description of a person is. Write the fullest name the passage or the earlier text gives for that person, not the description.
+- If neither the passage nor the earlier text names a person, leave out the facts that are only about that person.
 - Turn speech into what it reveals. When a character says "I will pay the rent on Friday", the fact is that this character promised the other one to pay the rent on Friday, with both of them named. Never write "I", "you" or a quoted line.
 - Fix every time and place: write the month, the event or the place, never "there", "that night", "tomorrow", "the next day" or "later".
 - Never mention "the passage", "the text", "the chapter", "the narrator", "the author" or "the reader".
@@ -21,6 +21,9 @@ How to write the pairs:
 
 Return JSON only, in this shape:
 {"facts": ["...", "..."], "qa_pairs": [{"question": "...", "answer": "..."}]}
+
+Earlier text, only for resolving who is who. Never ask about it and never take a fact from it:
+$context
 
 Passage:
 $chunk

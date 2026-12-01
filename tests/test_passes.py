@@ -37,6 +37,20 @@ def test_extract_asks_both_kinds_per_chunk_and_drops_leaks():
     assert out[0].id == "p1_000001" and out[0].source_chunks == ["c_0001"]
 
 
+def test_extract_gives_each_chunk_the_text_before_it():
+    seen = []
+
+    def reply(prompt, opts):
+        seen.append(prompt)
+        return json.dumps({"qa_pairs": []})
+
+    extract.run(Generator(FnLLM(reply)), CHUNKS)
+    second = [p for p in seen if "Hale opened a door." in p.split("Passage:")[1]]
+    assert second and all("Hale found a key." in p.split("Passage:")[0] for p in second)
+    first = [p for p in seen if "Hale found a key." in p.split("Passage:")[1]]
+    assert all("(none)" in p.split("Passage:")[0] for p in first)
+
+
 def test_parse_merged_needs_two_valid_distinct_sources():
     items = [
         {"question": "q", "answer": "a", "from": [2, 1, 1]},
