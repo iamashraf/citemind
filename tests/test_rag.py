@@ -1,21 +1,8 @@
 import numpy as np
 
+from fakes import FakeEmbedder
 from memo import rag
 from memo.corpus import Chunk, write_chunks
-
-WORDS = ["apple", "banana", "cherry"]
-
-
-class FakeEmbedder:
-    """One axis per word: a text embeds to the counts of each word in it."""
-
-    def __init__(self, model="fake-embed"):
-        self.model = model
-        self.calls = 0
-
-    def embed(self, texts):
-        self.calls += 1
-        return [[float(t.count(w)) + 0.01 for w in WORDS] for t in texts]
 
 
 def make_chunks(path, texts):
