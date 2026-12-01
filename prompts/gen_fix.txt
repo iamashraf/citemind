@@ -1,12 +1,18 @@
-This question and answer about a novel are not self-contained. Rewrite them so a reader who has never seen the novel understands both.
+A checker rejected this question and answer about a novel. The pair must be readable alone, with no text beside it, by a reader who has never seen the novel. Find what is wrong, find the words in the source text that repair it, then rewrite the pair.
 
-Fix by using the source text below to:
-- replace each pronoun or description ("he", "the man") with the person's full name
-- replace vague times and events ("that night", "the meeting") with what they were
-- add the context the answer needs
-- remove any reference to a passage, text, chapter or narrator
+The pair has at least one of these defects:
+1. A pronoun with no name behind it ("he", "she", "him"), or an answer that speaks as "I" or "you". Repair: write the person's name as the source text gives it.
+2. A person given only as a description ("the woman", "the young man", "the old servant"). Repair: write the person's name as the source text gives it.
+3. A time word that hangs on an unstated moment ("tomorrow", "that evening", "the next day", "later"). Repair: replace it with the event it follows or the month it falls in, both taken from the source text.
+4. A pointer at a source ("the passage", "the text", "the author", "the narrator", "as mentioned"). Repair: delete it from the question and from the answer, and ask the fact directly.
+5. An answer that does not give what the question asks for. Repair: complete the answer from the source text, or change the question to ask only for what the source text gives.
 
-Keep the fact the same. Add only what is needed to make it stand alone. The answer stays at one or two sentences.
+Rules:
+- "evidence" holds the words copied from the source text that give the missing name, time or answer. Never write a name that is not in the source text. If the source text gives a person no name, that person cannot be repaired.
+- "change" says which words you will replace and with which words from the evidence. The new question and answer must carry out that change.
+- Only if the source text does not hold what the repair needs: write "none" as the evidence and the change, and return the question and answer unchanged. The pair is then dropped, which is right.
+- Keep the same fact. Do not add other facts.
+- The answer stays short and in the third person: a name, a phrase or one sentence.
 
 Source text:
 $source
@@ -14,4 +20,5 @@ $source
 Question: $question
 Answer: $answer
 
-Return JSON only: {"question": "...", "answer": "..."}
+Return JSON only, in this order:
+{"defect": "...", "evidence": "...", "change": "...", "question": "...", "answer": "..."}
