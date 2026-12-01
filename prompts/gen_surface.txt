@@ -10,6 +10,7 @@ Rules:
 - The answer starts with the full name, then one short clause that confirms it.
 - Write 2 or 3 differently worded questions for the most important entities.
 - Never mention "the passage", "the text", "the chapter" or "the narrator". Use full names for every other person in the question.
+- The servant, the banker and Martha Pell are only an illustration. Never write about them.
 
 Return JSON only, in this shape:
 {"entity_pairs": [{"question": "...", "answer": "..."}]}
