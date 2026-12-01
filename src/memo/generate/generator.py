@@ -2,16 +2,20 @@
 
 import json
 import logging
+import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from string import Template
 from typing import Any
 
+import httpx
+
 from memo.llm import LLMClient
 
 log = logging.getLogger(__name__)
 PROMPTS_DIR = Path("prompts")
+RETRY_PAUSE_S = 2.0
 
 
 def load_prompt(name: str, **values: str) -> str:
@@ -54,12 +58,15 @@ class Generator:
         messages = [{"role": "user", "content": prompt}]
         for attempt in range(self.tries):
             seed = salt * self.tries + attempt
-            raw = self.client.chat(messages, json_mode=True, temperature=temperature, seed=seed)
             try:
+                raw = self.client.chat(messages, json_mode=True, temperature=temperature, seed=seed)
                 return parse(json.loads(raw))
+            except httpx.HTTPStatusError as err:
+                error = err
+                time.sleep(RETRY_PAUSE_S)  # Ollama 500s are transient; give it a beat
             except (ValueError, KeyError, TypeError) as err:
                 error = err
-        log.warning("skipped after %d bad outputs: %s", self.tries, error)
+        log.warning("skipped after %d failed tries: %s", self.tries, error)
         self.skipped.append(prompt[:80])
         return None
 

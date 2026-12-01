@@ -1,5 +1,6 @@
 import json
 
+import httpx
 import pytest
 
 from fakes import FnLLM
@@ -93,3 +94,32 @@ def test_jsonl_round_trip_and_atomic_write(tmp_path):
     assert read_qa(path) == [rec]
     assert json.loads(path.read_text())["pass"] == 1
     assert not path.with_suffix(".tmp").exists()
+
+
+def _server_error():
+    request = httpx.Request("POST", "http://localhost:11434/api/chat")
+    return httpx.HTTPStatusError(
+        "500", request=request, response=httpx.Response(500, request=request)
+    )
+
+
+def test_server_error_is_retried_like_bad_output(monkeypatch):
+    monkeypatch.setattr("memo.generate.generator.RETRY_PAUSE_S", 0)
+
+    def reply(prompt, opts):
+        if opts["seed"] == 0:
+            raise _server_error()
+        return GOOD
+
+    assert Generator(FnLLM(reply), tries=3).call("p", pairs)
+
+
+def test_persistent_server_error_skips_instead_of_aborting(monkeypatch):
+    monkeypatch.setattr("memo.generate.generator.RETRY_PAUSE_S", 0)
+
+    def reply(prompt, opts):
+        raise _server_error()
+
+    gen = Generator(FnLLM(reply), tries=2)
+    assert gen.call("p", pairs) is None
+    assert len(gen.skipped) == 1
