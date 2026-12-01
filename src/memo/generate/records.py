@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -57,3 +58,12 @@ def write_qa(path: Path, records: list[QA]) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text("".join(r.to_json() + "\n" for r in records))
     tmp.replace(path)
+
+
+def build(pass_no: int, rows: Iterable[tuple[str, str, QAType, list[str]]]) -> list[QA]:
+    """Number rows as records, dropping any whose question or answer leaks the source."""
+    kept = [(q.strip(), a.strip(), t, src) for q, a, t, src in rows]
+    kept = [r for r in kept if is_clean(r[0], r[1])]
+    return [
+        QA(f"p{pass_no}_{i:06d}", q, a, t, src, pass_no) for i, (q, a, t, src) in enumerate(kept, 1)
+    ]

@@ -1,0 +1,18 @@
+Below are verified question and answer pairs about one stretch of a novel. Write entity-surfacing pairs: the question describes a character, place or object through facts about it without naming it, and the answer gives the name.
+
+Example:
+Q: Which servant found the body of the dead banker on the kitchen floor and then ran for the constable? A: Martha Pell, the housemaid.
+
+Rules:
+- Use only facts from the pairs below. Combine several facts about one entity when the pairs allow it, so the description points to one answer.
+- Mix easy descriptions (one fact) and harder ones (two or three facts).
+- Start each question with "Who" or "What", or "Which". Never write the entity's name in the question.
+- The answer starts with the full name, then one short clause that confirms it.
+- Write 2 or 3 differently worded questions for the most important entities.
+- Never mention "the passage", "the text", "the chapter" or "the narrator". Use full names for every other person in the question.
+
+Return JSON only, in this shape:
+{"entity_pairs": [{"question": "...", "answer": "..."}]}
+
+Pairs:
+$pairs

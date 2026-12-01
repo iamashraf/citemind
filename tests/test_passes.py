@@ -1,0 +1,156 @@
+import json
+
+from fakes import FnLLM
+from memo.corpus import Chunk
+from memo.generate import consolidate, cross, extract, surface, verify
+from memo.generate.generator import Generator
+from memo.generate.records import QA, QAType
+
+CHUNKS = [
+    Chunk("c_0001", "CH 1", 0, "Hale found a key."),
+    Chunk("c_0002", "CH 1", 1, "Hale opened a door."),
+    Chunk("c_0003", "CH 2", 2, "Orme lost a ring."),
+]
+
+
+def pairs(*qa):
+    return [{"question": q, "answer": a} for q, a in qa]
+
+
+def qa(id, q, a, chunk="c_0001", type=QAType.DIRECT, pass_no=1):
+    return QA(id, q, a, type, [chunk], pass_no)
+
+
+def test_extract_asks_both_kinds_per_chunk_and_drops_leaks():
+    def reply(prompt, opts):
+        if "follow from the passage" in prompt:
+            return json.dumps({"qa_pairs": pairs(("Who owns the key?", "Hale"))})
+        return json.dumps(
+            {"qa_pairs": pairs(("What did Hale find?", "A key"), ("In chapter 1?", "x"))}
+        )
+
+    llm = FnLLM(reply)
+    out = extract.run(Generator(llm), CHUNKS)
+    assert llm.calls == 2 * len(CHUNKS)
+    assert [r.type for r in out[:2]] == [QAType.DIRECT, QAType.INDIRECT]
+    assert len(out) == 2 * len(CHUNKS) and all(r.pass_no == 1 for r in out)
+    assert out[0].id == "p1_000001" and out[0].source_chunks == ["c_0001"]
+
+
+def test_parse_merged_needs_two_valid_distinct_sources():
+    items = [
+        {"question": "q", "answer": "a", "from": [2, 1, 1]},
+        {"question": "q", "answer": "a", "from": [1]},
+        {"question": "q", "answer": "a", "from": [1, 9]},
+        {"question": "q", "answer": "a"},
+    ]
+    assert consolidate.parse_merged({"merged_pairs": items}, 3) == [
+        {"question": "q", "answer": "a", "from": [1, 2]}
+    ]
+
+
+def test_consolidate_merges_across_neighbouring_chunks_and_unions_sources():
+    given = [
+        qa("p1_000001", "Who found the key?", "Hale", "c_0001"),
+        qa("p1_000002", "Who opened the door?", "Hale", "c_0002"),
+        qa("p1_000003", "Who lost the ring?", "Orme", "c_0003"),
+    ]
+    merged = {"question": "What did Hale find and open?", "answer": "A key, a door", "from": [1, 2]}
+
+    def reply(prompt, opts):
+        return json.dumps({"merged_pairs": [merged] if "found the key" in prompt else []})
+
+    out = consolidate.run(Generator(FnLLM(reply)), CHUNKS, given)
+    assert [(r.type, r.source_chunks, r.pass_no) for r in out] == [
+        (QAType.MERGED, ["c_0001", "c_0002"], 2)
+    ]
+
+
+def verify_llm(fixes_needed):
+    """Check passes once the question no longer says VAGUE; the fix removes it after N tries."""
+    state = {"fixes": 0}
+
+    def reply(prompt, opts):
+        if "Decide whether" in prompt:
+            return json.dumps({"is_self_contained": "VAGUE" not in prompt})
+        state["fixes"] += 1
+        vague = state["fixes"] % fixes_needed != 0 if fixes_needed else True
+        return json.dumps({"question": "VAGUE q" if vague else "Fixed q", "answer": "a"})
+
+    return FnLLM(reply)
+
+
+def test_verify_keeps_clean_pairs_fixes_fixable_and_drops_hopeless():
+    given = [qa("p1_000001", "Who found the key?", "Hale")]
+    llm = verify_llm(2)
+    out = verify.run(Generator(llm), CHUNKS, given + [qa("p1_000002", "VAGUE q", "a")])
+    assert [r.question for r in out] == ["Who found the key?", "Fixed q"]
+    assert all(r.pass_no == 3 for r in out)
+
+    llm = verify_llm(0)  # fix never helps
+    out = verify.run(Generator(llm), CHUNKS, [qa("p1_000001", "VAGUE q", "a")])
+    assert out == []
+    fixes = llm.calls - (verify.MAX_FIX_ATTEMPTS + 1)
+    assert fixes == verify.MAX_FIX_ATTEMPTS
+
+
+def test_verify_rejects_a_fix_that_leaks_the_source():
+    def reply(prompt, opts):
+        if "Decide whether" in prompt:
+            return json.dumps({"is_self_contained": True})
+        return json.dumps({"question": "Fixed", "answer": "a"})
+
+    out = verify.run(Generator(FnLLM(reply)), CHUNKS, [qa("p1_000001", "In chapter 1?", "a")])
+    assert [r.question for r in out] == ["Fixed"]
+
+
+def test_surface_makes_one_call_per_chunk():
+    llm = FnLLM(lambda p, o: json.dumps({"entity_pairs": pairs(("Who found a key?", "Hale"))}))
+    given = [
+        qa("p1_000001", "q1", "a", "c_0001", pass_no=3),
+        qa("p1_000002", "q2", "a", "c_0001", pass_no=3),
+        qa("p1_000003", "q3", "a", "c_0003", pass_no=3),
+    ]
+    out = surface.run(Generator(llm), given)
+    assert llm.calls == 2
+    assert [(r.type, r.source_chunks, r.pass_no) for r in out] == [
+        (QAType.ENTITY, ["c_0001"], 4),
+        (QAType.ENTITY, ["c_0003"], 4),
+    ]
+
+
+def test_parse_cross_checks_type_and_sources():
+    good = {"type": "converging_clues", "question": "q", "answer": "a"}
+    items = [
+        {**good, "source_chunks": ["c_0003", "c_0001"]},
+        {**good, "source_chunks": ["c_0001"]},
+        {**good, "source_chunks": ["c_0002", "c_0003"]},
+        {**good, "source_chunks": ["c_0001", "c_0099"]},
+        {**good, "type": "other", "source_chunks": ["c_0001", "c_0003"]},
+    ]
+    out = cross.parse_cross({"cross_pairs": items}, {"c_0001", "c_0002", "c_0003"}, "c_0001")
+    assert [o["source_chunks"] for o in out] == [["c_0001", "c_0003"]]
+
+
+def test_cross_pairs_anchor_with_other_chapters_only():
+    given = [
+        qa("p1_000001", "Who found the key?", "Hale", "c_0001", pass_no=3),
+        qa("p1_000002", "Who opened the door?", "Hale", "c_0002", pass_no=3),
+        qa("p1_000003", "What did Orme lose besides the ring?", "Hale's key", "c_0003", pass_no=3),
+    ]
+    seen = []
+
+    def reply(prompt, opts):
+        seen.append(prompt)
+        anchor = prompt.split("Anchor:")[1].split("Candidates:")[0]
+        item = {"type": "parallel_property", "question": "Which?", "answer": "A and B"}
+        item["source_chunks"] = ["c_0001", "c_0003"] if "c_0001" in anchor else []
+        return json.dumps({"cross_pairs": [item]})
+
+    out = cross.run(Generator(FnLLM(reply)), CHUNKS, given)
+    assert [(r.type, r.source_chunks, r.pass_no) for r in out] == [
+        (QAType.PARALLEL_PROPERTY, ["c_0001", "c_0003"], 5)
+    ]
+    first = [p for p in seen if "Who found the key?" in p.split("Candidates:")[0]][0]
+    assert "c_0002" not in first.split("Candidates:")[1]  # same chapter as the anchor
+    assert "c_0003" in first.split("Candidates:")[1]

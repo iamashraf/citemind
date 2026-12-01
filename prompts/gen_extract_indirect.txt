@@ -1,0 +1,20 @@
+You write study questions about a novel. Read the passage below and write question and answer pairs for facts that are not stated in one sentence but follow from the passage:
+- who a pronoun or description refers to, once resolved to a name
+- relationships and possession, asked from both directions ("Who owned the ring?" and "What did Hale own?")
+- chains of events: what one person's action led another to do
+- motives and reasons that the passage makes clear
+- order, time spans and counts that need two statements to work out
+
+Rules:
+- Cover every such fact you can find.
+- Ask each fact in 2 or 3 differently worded questions that have the same answer.
+- Every pair must make sense to a reader who has never seen the passage. Use full names, never "he", "she", "they" or "the man". Name the place or the event instead of "there" or "that night".
+- Never mention "the passage", "the text", "the chapter", "the narrator" or "the author".
+- Answers are short: a name, a phrase, or one or two full sentences.
+- Do not guess. Every answer must follow from the passage.
+
+Return JSON only, in this shape:
+{"qa_pairs": [{"question": "...", "answer": "..."}]}
+
+Passage:
+$chunk

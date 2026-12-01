@@ -1,0 +1,17 @@
+This question and answer about a novel are not self-contained. Rewrite them so a reader who has never seen the novel understands both.
+
+Fix by using the source text below to:
+- replace each pronoun or description ("he", "the man") with the person's full name
+- replace vague times and events ("that night", "the meeting") with what they were
+- add the context the answer needs
+- remove any reference to a passage, text, chapter or narrator
+
+Keep the fact the same. Add only what is needed to make it stand alone. The answer stays at one or two sentences.
+
+Source text:
+$source
+
+Question: $question
+Answer: $answer
+
+Return JSON only: {"question": "...", "answer": "..."}

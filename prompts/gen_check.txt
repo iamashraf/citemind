@@ -1,0 +1,13 @@
+Decide whether this question and answer are self-contained. A reader who has never seen the novel or any other text must be able to understand both.
+
+They fail if any of these is true:
+- a pronoun or a description such as "the man" or "the old woman" has no name behind it
+- a time word such as "that night", "the next day" or "later" has nothing to anchor it
+- it points at a source: "the passage", "as mentioned", "the narrator"
+- it names an event or object as if the reader knew it: "the meeting", "the letter" with no detail that identifies it
+- the answer leaves part of the question unanswered
+
+Question: $question
+Answer: $answer
+
+Return JSON only: {"is_self_contained": true} or {"is_self_contained": false}
