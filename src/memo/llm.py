@@ -18,6 +18,12 @@ class LLMClient(Protocol):
     def chat(self, messages: Messages, json_mode: bool = False, **opts: Any) -> str: ...
 
 
+class Embedder(Protocol):
+    model: str
+
+    def embed(self, texts: list[str]) -> list[list[float]]: ...
+
+
 class OllamaClient:
     def __init__(
         self,
@@ -43,6 +49,11 @@ class OllamaClient:
         resp = self._http.post("/api/chat", json=body)
         resp.raise_for_status()
         return resp.json()["message"]["content"]
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        resp = self._http.post("/api/embed", json={"model": self.model, "input": texts})
+        resp.raise_for_status()
+        return resp.json()["embeddings"]
 
 
 class OpenAIClient:

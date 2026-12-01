@@ -89,3 +89,17 @@ def test_openai_requires_key(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with pytest.raises(RuntimeError):
         OpenAIClient("m")
+
+
+def test_ollama_embed_request_shape():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"embeddings": [[1.0, 0.0], [0.0, 1.0]]})
+
+    client = OllamaClient("e", transport=httpx.MockTransport(handler))
+    assert client.embed(["a", "b"]) == [[1.0, 0.0], [0.0, 1.0]]
+    assert seen["path"] == "/api/embed"
+    assert seen["body"] == {"model": "e", "input": ["a", "b"]}
