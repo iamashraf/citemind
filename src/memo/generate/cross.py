@@ -42,21 +42,20 @@ def parse_cross(obj: Any, offered: set[str], anchor_chunk: str) -> list[dict[str
 
 def run(gen: Generator, chunks: list[Chunk], pairs: list[QA]) -> list[QA]:
     chapter = {c.chunk_id: c.chapter for c in chunks}
-    pool = [qa for qa in pairs if qa.type != QAType.ENTITY]
     lowercase = set(WORD.findall(" ".join(c.text for c in chunks)))
-    pair_names = {qa.id: names(qa, lowercase) for qa in pool}
+    pair_names = {qa.id: names(qa, lowercase) for qa in pairs}
     doc_freq = Counter(n for ns in pair_names.values() for n in ns)
     rng = random.Random(0)
 
     by_chunk: dict[str, list[QA]] = {}
-    for qa in pool:
+    for qa in pairs:
         by_chunk.setdefault(qa.source_chunks[0], []).append(qa)
     anchors = [
         qa
         for group in by_chunk.values()
         for qa in rng.sample(group, min(ANCHORS_PER_CHUNK, len(group)))
     ]
-    plans = [(qa, _candidates(qa, pool, pair_names, doc_freq, chapter, rng)) for qa in anchors]
+    plans = [(qa, _candidates(qa, pairs, pair_names, doc_freq, chapter, rng)) for qa in anchors]
 
     def one(plan: tuple[QA, list[QA]]) -> list[tuple[str, str, QAType, list[str]]]:
         anchor, others = plan
