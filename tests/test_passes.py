@@ -75,7 +75,9 @@ def verify_llm(fixes_needed):
             return json.dumps({"is_self_contained": "VAGUE" not in prompt})
         state["fixes"] += 1
         vague = state["fixes"] % fixes_needed != 0 if fixes_needed else True
-        return json.dumps({"question": "VAGUE q" if vague else "Fixed q", "answer": "a"})
+        return json.dumps(
+            {"question": f"VAGUE q{state['fixes']}" if vague else "Fixed q", "answer": "a"}
+        )
 
     return FnLLM(reply)
 
@@ -92,6 +94,17 @@ def test_verify_keeps_clean_pairs_fixes_fixable_and_drops_hopeless():
     assert out == []
     fixes = llm.calls - (verify.MAX_FIX_ATTEMPTS + 1)
     assert fixes == verify.MAX_FIX_ATTEMPTS
+
+
+def test_verify_stops_when_a_fix_returns_the_pair_unchanged():
+    def reply(prompt, opts):
+        if "Decide whether" in prompt:
+            return json.dumps({"is_self_contained": False})
+        return json.dumps({"question": "q", "answer": "a"})
+
+    llm = FnLLM(reply)
+    assert verify.run(Generator(llm), CHUNKS, [qa("p1_000001", "q", "a")]) == []
+    assert llm.calls == 2  # one check, one fix, no further tries
 
 
 def test_verify_rejects_a_fix_that_leaks_the_source():

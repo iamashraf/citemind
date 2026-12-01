@@ -39,7 +39,10 @@ def run(gen: Generator, chunks: list[Chunk], pairs: list[QA]) -> list[QA]:
                 return replace(qa, question=q, answer=a, pass_no=3)
             if attempt < MAX_FIX_ATTEMPTS:
                 prompt = load_prompt("gen_fix", source=source, question=q, answer=a)
-                q, a = gen.call(prompt, parse_fix, salt=attempt + 1) or (q, a)
+                fixed = gen.call(prompt, parse_fix, salt=attempt + 1) or (q, a)
+                if fixed == (q, a):
+                    break  # the fix has nothing to add; more tries repeat it
+                q, a = fixed
         return None
 
     return [qa for qa in gen.map(one, pairs) if qa]
