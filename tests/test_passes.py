@@ -66,6 +66,16 @@ def test_consolidate_merges_across_neighbouring_chunks_and_unions_sources():
     ]
 
 
+def test_consolidate_windows_do_not_overlap():
+    chunks = [Chunk(f"c_{i:04d}", "CH 1", i, "t") for i in range(1, 5)]
+    given = [
+        qa(f"p1_{i}{j}", f"q{i}{j}?", "a", c.chunk_id) for i, c in enumerate(chunks) for j in "ab"
+    ]
+    llm = FnLLM(lambda p, o: json.dumps({"merged_pairs": []}))
+    consolidate.run(Generator(llm), chunks, given)
+    assert llm.calls == 2  # (c1, c2) and (c3, c4); a stride of 1 would make 3
+
+
 def verify_llm(fixes_needed):
     """Check passes once the question no longer says VAGUE; the fix removes it after N tries."""
     state = {"fixes": 0}

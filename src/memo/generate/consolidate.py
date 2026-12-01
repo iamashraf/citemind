@@ -25,7 +25,7 @@ def run(gen: Generator, chunks: list[Chunk], pairs: list[QA]) -> list[QA]:
     by_chunk: dict[str, list[QA]] = {c.chunk_id: [] for c in chunks}
     for qa in pairs:
         by_chunk[qa.source_chunks[0]].append(qa)
-    windows = [chunks[i : i + WINDOW] for i in range(max(1, len(chunks) - WINDOW + 1))]
+    windows = [chunks[i : i + WINDOW] for i in range(0, len(chunks), WINDOW)]
 
     def one(window: list[Chunk]) -> list[tuple[str, str, QAType, list[str]]]:
         group = [qa for c in window for qa in by_chunk[c.chunk_id]]
