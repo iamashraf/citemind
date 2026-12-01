@@ -103,3 +103,7 @@ def build_chunks(raw: str, size: int, overlap: int) -> list[Chunk]:
 def write_chunks(chunks: list[Chunk], out: Path) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("".join(json.dumps(asdict(c)) + "\n" for c in chunks))
+
+
+def read_chunks(path: Path) -> list[Chunk]:
+    return [Chunk(**json.loads(line)) for line in path.read_text().splitlines() if line]

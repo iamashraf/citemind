@@ -4,8 +4,9 @@ from typing import Annotated
 import httpx
 import typer
 
-from memo import corpus, models
+from memo import corpus, models, rag
 from memo.config import DEFAULT_PATH, load_config
+from memo.llm import OllamaClient
 
 CHUNKS_PATH = Path("data/corpus/chunks.jsonl")
 
@@ -72,3 +73,15 @@ def prep() -> None:
     chunks = corpus.build_chunks(raw.read_text(), cfg.chunk_tokens, cfg.overlap_tokens)
     corpus.write_chunks(chunks, CHUNKS_PATH)
     typer.echo(f"Wrote {len(chunks)} chunks to {CHUNKS_PATH}")
+
+
+@app.command()
+def index() -> None:
+    """Embed the chunks for RAG mode into data/corpus/index.npz."""
+    cfg = load_config(DEFAULT_PATH).rag
+    try:
+        rebuilt = rag.build_index(OllamaClient(cfg.embedding_model))
+    except httpx.HTTPError as err:
+        typer.echo(f"Embedding failed: {err}", err=True)
+        raise typer.Exit(1) from err
+    typer.echo(f"Index {'rebuilt' if rebuilt else 'is up to date'}: {rag.INDEX_PATH}")
