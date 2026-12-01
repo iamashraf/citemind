@@ -67,7 +67,7 @@ class Generator:
             except (ValueError, KeyError, TypeError) as err:
                 error = err
         log.warning("skipped after %d failed tries: %s", self.tries, error)
-        self.skipped.append(prompt[:80])
+        self.skipped.append(f"{type(error).__name__}: {error} | ...{prompt[-80:]}")
         return None
 
     def map[A, B](self, fn: Callable[[A], B], items: Iterable[A]) -> list[B]:

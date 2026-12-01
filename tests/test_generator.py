@@ -48,8 +48,9 @@ def test_retry_uses_a_new_seed_then_succeeds():
 def test_gives_up_logs_and_records_skip(caplog):
     llm = FnLLM(lambda p, o: "oops")
     gen = Generator(llm, tries=2)
-    assert gen.call("prompt text", pairs) is None
-    assert llm.calls == 2 and gen.skipped == ["prompt text"]
+    assert gen.call("A" * 100 + "tail", pairs) is None
+    assert llm.calls == 2 and len(gen.skipped) == 1
+    assert "JSONDecodeError" in gen.skipped[0] and gen.skipped[0].endswith("A" * 76 + "tail")
     assert "skipped" in caplog.text
 
 
