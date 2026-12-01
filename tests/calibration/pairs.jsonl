@@ -1,0 +1,20 @@
+{"label": "clean", "defect": "none", "question": "In which month did the heavy rain occur that made the streets uninviting to Thomas Larcher?", "answer": "August", "source_chunks": ["c_0001"]}
+{"label": "clean", "defect": "none", "question": "What made Thomas Larcher leave his room on a rainy August night?", "answer": "A telegram from Edna asking him to call at the Savoy Hotel.", "source_chunks": ["c_0001"]}
+{"label": "clean", "defect": "none", "question": "What was Barry Tompkins's profession?", "answer": "Barry Tompkins was a lawyer.", "source_chunks": ["c_0005"]}
+{"label": "clean", "defect": "none", "question": "Who wrote the story 'A Heart in Peril'?", "answer": "James Willis Archway", "source_chunks": ["c_0005"]}
+{"label": "clean", "defect": "none", "question": "What was the name of the illustrator for 'A Heart in Peril'?", "answer": "Murray Davenport", "source_chunks": ["c_0005"]}
+{"label": "clean", "defect": "none", "question": "How did Murray Davenport sign his illustrations for 'A Heart in Peril'?", "answer": "M.D.", "source_chunks": ["c_0005"]}
+{"label": "clean", "defect": "none", "question": "What was the topic of the article Larcher received acceptance for from the Avenue Magazine?", "answer": "the rivers of New York City in the old days", "source_chunks": ["c_0004"]}
+{"label": "clean", "defect": "none", "question": "What was Murray Davenport's occupation according to Edna Hill?", "answer": "He writes for magazines and newspapers.", "source_chunks": ["c_0003"]}
+{"label": "clean", "defect": "none", "question": "Where did Tompkins and Larcher go after being set down near Greeley Square?", "answer": "into a drug-store", "source_chunks": ["c_0005"]}
+{"label": "clean", "defect": "none", "question": "Where was Edna Hill going back to on the day after she asked Thomas Larcher to find out about Murray Davenport?", "answer": "Easthampton", "source_chunks": ["c_0003"]}
+{"label": "bad", "defect": "pronoun", "question": "What did he bring out from under his coat?", "answer": "the typewritten manuscript", "source_chunks": ["c_0006"]}
+{"label": "bad", "defect": "pronoun", "question": "What did she save from dinner on purpose for him?", "answer": "wine", "source_chunks": ["c_0002"]}
+{"label": "bad", "defect": "description", "question": "Where did the woman sit opposite the young man?", "answer": "at the small table", "source_chunks": ["c_0002"]}
+{"label": "bad", "defect": "description", "question": "What did the woman pour for the young man?", "answer": "a glass of Hockheimer", "source_chunks": ["c_0002"]}
+{"label": "bad", "defect": "time", "question": "Where will Edna Hill be going to tomorrow?", "answer": "Easthampton", "source_chunks": ["c_0003"]}
+{"label": "bad", "defect": "time", "question": "What did Mr. Tompkins say he would look through in his room that evening?", "answer": "the files of back numbers", "source_chunks": ["c_0004"]}
+{"label": "bad", "defect": "source", "question": "As mentioned earlier, who illustrated 'A Heart in Peril'?", "answer": "Murray Davenport", "source_chunks": ["c_0005"]}
+{"label": "bad", "defect": "source", "question": "What does the passage say Barry Tompkins's regular profession was?", "answer": "The passage says it was the law.", "source_chunks": ["c_0005"]}
+{"label": "bad", "defect": "unanswered", "question": "What was the name of the person who conducted the tavern of the muses?", "answer": "the foreign old woman", "source_chunks": ["c_0005"]}
+{"label": "bad", "defect": "unanswered", "question": "In which month did Thomas Larcher receive Edna's telegram, and which hotel did he go to?", "answer": "Thomas Larcher received Edna's telegram in August.", "source_chunks": ["c_0001"]}
