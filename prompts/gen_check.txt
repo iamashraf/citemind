@@ -2,7 +2,7 @@ You check one question and answer pair written about a novel. The pair will be r
 
 The pair fails only when one of these five defects is present:
 1. A pronoun has no name behind it anywhere in the pair: "What did he bring her?" An answer that speaks as "I" or "you" has this defect.
-2. A person the question is about is only a bare description: "the woman", "the young man", "the visitor".
+2. A person is given only as a description and never named: "the woman", "the man", "the girl", "the young man", "the visitor". This is a defect even when other people in the pair are named.
 3. A time word is relative to an unstated moment: "tomorrow", "that evening", "the next day", "later", "now".
 4. It points at a source: "the passage", "the text", "the author", "the narrator", "as mentioned".
 5. The answer does not give what the question asks for, gives only part of it, or says the information is missing.
