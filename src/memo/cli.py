@@ -1,19 +1,17 @@
+from pathlib import Path
 from typing import Annotated
 
 import httpx
 import typer
 
-from memo import models
+from memo import corpus, models
 from memo.config import DEFAULT_PATH, load_config
+
+CHUNKS_PATH = Path("data/corpus/chunks.jsonl")
 
 app = typer.Typer(
     help="Teach a small local model one novel and compare it with RAG.", no_args_is_help=True
 )
-
-
-@app.callback()
-def main() -> None:
-    pass
 
 
 Pick = Annotated[str | None, typer.Option(help="Ollama model name to save.")]
@@ -61,3 +59,16 @@ def models_cmd(
     typer.echo(f"  executive  {cfg.executive.model}")
     typer.echo(f"  judge      {cfg.eval.judge_model}")
     typer.echo(f"  embedding  {cfg.rag.embedding_model}")
+
+
+@app.command()
+def prep() -> None:
+    """Clean and chunk the novel into data/corpus/chunks.jsonl."""
+    cfg = load_config(DEFAULT_PATH).corpus
+    raw = Path(cfg.path)
+    if not raw.exists():
+        typer.echo(f"Missing {raw}. Download the novel there first (see README).", err=True)
+        raise typer.Exit(1)
+    chunks = corpus.build_chunks(raw.read_text(), cfg.chunk_tokens, cfg.overlap_tokens)
+    corpus.write_chunks(chunks, CHUNKS_PATH)
+    typer.echo(f"Wrote {len(chunks)} chunks to {CHUNKS_PATH}")

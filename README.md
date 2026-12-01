@@ -11,6 +11,16 @@ uv sync
 uv run pytest
 ```
 
+Get the novel ([Project Gutenberg #9185](https://www.gutenberg.org/ebooks/9185)) and chunk it:
+
+```bash
+mkdir -p data/raw
+curl -L https://gutenberg.pglaf.org/cache/epub/9185/pg9185.txt -o data/raw/novel.txt
+uv run memo prep
+```
+
+Chunk sizes are estimated as words / 0.75, not counted with a real tokenizer.
+
 More steps (prep, generate, train, serve, eval) will be added as each stage lands.
 
 ## Layout
