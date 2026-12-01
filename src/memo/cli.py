@@ -107,3 +107,11 @@ def ask(
     if not trace:
         del result["trace"]
     typer.echo(json.dumps(result, indent=2))
+
+
+@app.command()
+def ui() -> None:
+    """Start the local demo page."""
+    from memo import ui as ui_mod  # imported here so other commands start without Gradio
+
+    ui_mod.serve(load_config(DEFAULT_PATH))
