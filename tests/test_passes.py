@@ -256,7 +256,7 @@ def test_cross_offers_one_candidate_per_distinct_answer(monkeypatch):
     assert offered.count("A: Davenport") == 1
 
 
-def fix_llm(rewrite, problem="'the woman' has no name"):
+def fix_llm(rewrite, problem="'she' has no name"):
     prompts = []
 
     def reply(prompt, opts):
@@ -270,16 +270,16 @@ def fix_llm(rewrite, problem="'the woman' has no name"):
 
 def test_fix_prompt_carries_the_check_reason_and_the_text_before_the_source():
     llm, prompts = fix_llm(("Who did Hale help?", "Orme"))
-    given = [qa("p1_000001", "Who did the woman help?", "Orme", "c_0002")]
+    given = [qa("p1_000001", "Who did she help?", "Orme", "c_0002")]
     out = verify.run(Generator(llm), CHUNKS, given)
     assert [r.question for r in out] == ["Who did Hale help?"]
-    assert "'the woman' has no name" in prompts[0]
+    assert "'she' has no name" in prompts[0]
     assert "Hale found a key." in prompts[0].split("Earlier text")[1]
 
 
 def test_fix_that_invents_a_name_is_dropped():
     llm, _ = fix_llm(("Who did Tommy Larcher help?", "Orme"))
-    given = [qa("p1_000001", "Who did the woman help?", "Orme", "c_0002")]
+    given = [qa("p1_000001", "Who did she help?", "Orme", "c_0002")]
     assert verify.run(Generator(llm), CHUNKS, given) == []
     assert llm.calls == 2  # one check, one fix; the invented name ends the pair
 

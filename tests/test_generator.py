@@ -88,6 +88,15 @@ def test_load_prompt_substitutes_and_keeps_json_braces(tmp_path, monkeypatch):
         ("Who?", "As mentioned, Brown", False),
         ("Who?", "According to the text, Brown", False),
         ("Who?", "This passage names Brown", False),
+        ("What did the young man ask?", "A loan", False),
+        ("Why did the woman leave the room?", "Fear", False),
+        ("Where does the passage lead?", "Outside", False),
+        ("What did the old man give Larcher?", "A watch", True),
+        ("Who is the man in the grey coat?", "Turl", False),
+        ("Where did the man named Turl go?", "Home", True),
+        ("Who gave the watch to the old man?", "Larcher", False),
+        ("Who is a manager?", "Hale", True),
+        ("Who met the strange man?", "the young man", False),
     ],
 )
 def test_is_clean(q, a, ok):

@@ -16,6 +16,13 @@ LEAK = re.compile(
     r"|\bthe passage (?:says|states|mentions)\b|\bthis passage\b",
     re.I,
 )
+# A person or source named only by description, which cannot stand alone in a question.
+BARE = re.compile(
+    r"\bthe (?:(?:young|old|little|tall|strange) )?"
+    r"(?:woman|man|girl|lady|boy|fellow|visitor|stranger)\b|\bthe passage\b",
+    re.I,
+)
+NAME = re.compile(r"\b[A-Z][a-z]+")  # applied after the question's first word
 REFUSAL = re.compile(r"\bdoes not (?:mention|say|state)\b", re.I)
 MAX_ANSWER_WORDS = 40
 
@@ -52,7 +59,9 @@ class QA:
 
 
 def is_clean(question: str, answer: str) -> bool:
-    return not (LEAK.search(question) or LEAK.search(answer))
+    """False for a leak, or for a bare description in a question that names nobody."""
+    bare = BARE.search(question) and not NAME.search(question.partition(" ")[2])
+    return not (LEAK.search(question) or LEAK.search(answer) or bare)
 
 
 def read_qa(path: Path) -> list[QA]:
