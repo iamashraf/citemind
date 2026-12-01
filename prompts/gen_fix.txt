@@ -8,14 +8,19 @@ The pair has at least one of these defects:
 5. An answer that does not give what the question asks for. Repair: complete the answer from the source text, or change the question to ask only for what the source text gives.
 
 Rules:
-- "evidence" holds the words copied from the source text that give the missing name, time or answer. Never write a name that is not in the source text. If the source text gives a person no name, that person cannot be repaired.
+- "evidence" holds the words copied from the source text or the earlier text that give the missing name, time or answer. Never write a name that is in neither the source text nor the earlier text. If neither gives a person a name, that person cannot be repaired.
 - "change" says which words you will replace and with which words from the evidence. The new question and answer must carry out that change.
-- Only if the source text does not hold what the repair needs: write "none" as the evidence and the change, and return the question and answer unchanged. The pair is then dropped, which is right.
+- Only if the source text and the earlier text do not hold what the repair needs: write "none" as the evidence and the change, and return the question and answer unchanged. The pair is then dropped, which is right.
 - Keep the same fact. Do not add other facts.
 - The answer stays short and in the third person: a name, a phrase or one sentence.
 
 Source text:
 $source
+
+Earlier text, only for names. Never ask about it:
+$context
+
+The checker's reason: $problem
 
 Question: $question
 Answer: $answer

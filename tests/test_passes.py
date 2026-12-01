@@ -254,3 +254,40 @@ def test_cross_offers_one_candidate_per_distinct_answer(monkeypatch):
     ]
     offered = _candidates_offered(monkeypatch, given, chunks, "Who sat down", shared=12)
     assert offered.count("A: Davenport") == 1
+
+
+def fix_llm(rewrite, problem="'the woman' has no name"):
+    prompts = []
+
+    def reply(prompt, opts):
+        if "is_self_contained" in prompt:
+            return json.dumps({"problem": problem, "is_self_contained": "Hale" in prompt})
+        prompts.append(prompt)
+        return json.dumps({"question": rewrite[0], "answer": rewrite[1]})
+
+    return FnLLM(reply), prompts
+
+
+def test_fix_prompt_carries_the_check_reason_and_the_text_before_the_source():
+    llm, prompts = fix_llm(("Who did Hale help?", "Orme"))
+    given = [qa("p1_000001", "Who did the woman help?", "Orme", "c_0002")]
+    out = verify.run(Generator(llm), CHUNKS, given)
+    assert [r.question for r in out] == ["Who did Hale help?"]
+    assert "'the woman' has no name" in prompts[0]
+    assert "Hale found a key." in prompts[0].split("Earlier text")[1]
+
+
+def test_fix_that_invents_a_name_is_dropped():
+    llm, _ = fix_llm(("Who did Tommy Larcher help?", "Orme"))
+    given = [qa("p1_000001", "Who did the woman help?", "Orme", "c_0002")]
+    assert verify.run(Generator(llm), CHUNKS, given) == []
+    assert llm.calls == 2  # one check, one fix; the invented name ends the pair
+
+
+def test_invented_names_are_capitalised_words_absent_from_the_allowed_text():
+    assert (
+        verify.invented_names("Who did Hale help?", "Orme", "Hale opened a door for Orme.") == set()
+    )
+    assert verify.invented_names("Who did Hale help?", "Tommy", "Hale opened a door for Orme.") == {
+        "tommy"
+    }
