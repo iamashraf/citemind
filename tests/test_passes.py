@@ -120,6 +120,16 @@ def test_verify_stops_when_a_fix_returns_the_pair_unchanged():
 def test_verify_rejects_a_fix_that_leaks_the_source():
     def reply(prompt, opts):
         if "is_self_contained" in prompt:
+            return json.dumps({"is_self_contained": "VAGUE" not in prompt})
+        return json.dumps({"question": "In chapter 1?", "answer": "a"})
+
+    out = verify.run(Generator(FnLLM(reply)), CHUNKS, [qa("p1_000001", "VAGUE q", "a")])
+    assert out == []
+
+
+def test_verify_fixes_a_pair_that_leaks_the_source():
+    def reply(prompt, opts):
+        if "is_self_contained" in prompt:
             return json.dumps({"is_self_contained": True})
         return json.dumps({"question": "Fixed", "answer": "a"})
 
