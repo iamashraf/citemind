@@ -10,6 +10,7 @@ import httpx
 
 Messages = list[dict[str, str]]
 TIMEOUT = 600.0
+MAX_REPLY_TOKENS = 4096  # stops runaway JSON output that would hit TIMEOUT
 
 
 class LLMClient(Protocol):
@@ -42,7 +43,7 @@ class OllamaClient:
             "messages": messages,
             "stream": False,
             "think": False,
-            "options": {"num_ctx": self.num_ctx, **opts},
+            "options": {"num_ctx": self.num_ctx, "num_predict": MAX_REPLY_TOKENS, **opts},
         }
         if json_mode:
             body["format"] = "json"

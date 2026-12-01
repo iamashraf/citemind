@@ -4,7 +4,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from memo.llm import CachedClient, OllamaClient, OpenAIClient
+from memo.llm import MAX_REPLY_TOKENS, CachedClient, OllamaClient, OpenAIClient
 
 
 class FakeClient:
@@ -88,7 +88,7 @@ def test_ollama_request_shape():
     body = seen["body"]
     assert seen["path"] == "/api/chat"
     assert body["stream"] is False and body["think"] is False and body["format"] == "json"
-    assert body["options"] == {"num_ctx": 8192, "temperature": 0}
+    assert body["options"] == {"num_ctx": 8192, "num_predict": MAX_REPLY_TOKENS, "temperature": 0}
 
 
 def test_openai_uses_env_key(monkeypatch):

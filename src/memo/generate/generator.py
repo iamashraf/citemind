@@ -71,9 +71,9 @@ class Generator:
             try:
                 raw = self.client.chat(messages, json_mode=True, temperature=temperature, seed=seed)
                 return parse(json.loads(raw))
-            except httpx.HTTPStatusError as err:
+            except (httpx.HTTPStatusError, httpx.TimeoutException) as err:
                 error = err
-                time.sleep(RETRY_PAUSE_S)  # Ollama 500s are transient; give it a beat
+                time.sleep(RETRY_PAUSE_S)  # Ollama 500s and timeouts are transient; give it a beat
             except (ValueError, KeyError, TypeError) as err:
                 error = err
         log.warning("skipped after %d failed tries: %s", self.tries, error)

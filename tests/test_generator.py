@@ -149,3 +149,14 @@ def test_persistent_server_error_skips_instead_of_aborting(monkeypatch):
     gen = Generator(FnLLM(reply), tries=2)
     assert gen.call("p", pairs) is None
     assert len(gen.skipped) == 1
+
+
+def test_timeout_is_retried_then_skipped(monkeypatch):
+    monkeypatch.setattr("memo.generate.generator.RETRY_PAUSE_S", 0)
+
+    def reply(prompt, opts):
+        raise httpx.ReadTimeout("slow")
+
+    gen = Generator(FnLLM(reply), tries=2)
+    assert gen.call("p", pairs) is None
+    assert len(gen.skipped) == 1
