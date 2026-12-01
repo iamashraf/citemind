@@ -10,7 +10,12 @@ from pathlib import Path
 QA_DIR = Path("data/qa")
 
 # A question or answer that points at the source instead of standing alone.
-LEAK = re.compile(r"\bc_\d{2,}\b|\b(?:passages?|texts?|chapters?|excerpts?|narrator)\b", re.I)
+LEAK = re.compile(
+    r"\bc_\d{2,}\b"
+    r"|\b(?:texts?|chapters?|excerpts?|narrator|author|novel|as mentioned)\b"
+    r"|\bthe passage (?:says|states|mentions)\b|\bthis passage\b",
+    re.I,
+)
 REFUSAL = re.compile(r"\bdoes not (?:mention|say|state)\b", re.I)
 MAX_ANSWER_WORDS = 40
 

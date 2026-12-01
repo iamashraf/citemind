@@ -81,6 +81,12 @@ def test_load_prompt_substitutes_and_keeps_json_braces(tmp_path, monkeypatch):
         ("Who?", "The passage says Brown", False),
         ("What does the narrator say?", "x", False),
         ("Who wrote the context?", "Smith", True),
+        ("Where did he walk?", "Along the dim, narrow passage", True),
+        ("Who is the author of the letter?", "Hale", False),
+        ("What does the novel say?", "x", False),
+        ("Who?", "As mentioned, Brown", False),
+        ("Who?", "According to the text, Brown", False),
+        ("Who?", "This passage names Brown", False),
     ],
 )
 def test_is_clean(q, a, ok):
