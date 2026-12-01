@@ -177,3 +177,46 @@ def test_cross_pairs_anchor_with_other_chapters_only():
     first = [p for p in seen if "Who found the key?" in p.split("Candidates:")[0]][0]
     assert "c_0002" not in first.split("Candidates:")[1]  # same chapter as the anchor
     assert "c_0003" in first.split("Candidates:")[1]
+
+
+def _candidates_offered(monkeypatch, given, chunks, anchor_text, shared=1):
+    monkeypatch.setattr(cross, "SHARED_NAME", shared)
+    monkeypatch.setattr(cross, "RANDOM_OTHERS", 0)
+    seen = []
+
+    def reply(prompt, opts):
+        seen.append(prompt)
+        return json.dumps({"cross_pairs": []})
+
+    cross.run(Generator(FnLLM(reply)), chunks, given)
+    prompt = next(p for p in seen if anchor_text in p.split("Candidates:")[0])
+    return prompt.split("Candidates:")[1]
+
+
+def test_cross_ranks_shared_names_above_shared_sentence_openers(monkeypatch):
+    chunks = [
+        Chunk("c_0001", "CH 1", 0, "Davenport asked whose ring it was."),
+        Chunk("c_0002", "CH 2", 1, "Whose coat was left? Davenport knew."),
+    ]
+    given = [qa("p3_1", "Whose ring did Davenport find?", "His own", "c_0001", pass_no=3)]
+    given.append(qa("p3_2", "Whose coat was left?", "Orme's coat", "c_0002", pass_no=3))
+    given += [
+        qa(f"p3_{i}", f"Where was Davenport on day {i}?", f"At place {i}", "c_0002", pass_no=3)
+        for i in range(3, 8)
+    ]
+    offered = _candidates_offered(monkeypatch, given, chunks, "Whose ring")
+    assert "Davenport on day" in offered and "Whose coat" not in offered
+
+
+def test_cross_offers_one_candidate_per_distinct_answer(monkeypatch):
+    chunks = [
+        Chunk("c_0001", "CH 1", 0, "Davenport sat."),
+        Chunk("c_0002", "CH 2", 1, "Davenport read."),
+    ]
+    given = [
+        qa("p3_1", "Who sat down?", "Davenport", "c_0001", pass_no=3),
+        qa("p3_2", "Who read in the library?", "Davenport", "c_0002", pass_no=3),
+        qa("p3_3", "Who was in the library?", "Davenport", "c_0002", pass_no=3),
+    ]
+    offered = _candidates_offered(monkeypatch, given, chunks, "Who sat down", shared=12)
+    assert offered.count("A: Davenport") == 1

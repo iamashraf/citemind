@@ -15,11 +15,13 @@ SHARED_NAME = 12  # candidates picked for sharing a name with the anchor
 RANDOM_OTHERS = 8  # extra candidates, so parallel-property links can show up
 CROSS_TYPES = (QAType.CONVERGING_CLUES, QAType.PARALLEL_PROPERTY)
 NAME = re.compile(r"\b[A-Z][a-z]{2,}\b")
-NOT_NAMES = {"Who", "What", "When", "Where", "Why", "How", "Which", "The", "Did", "Does", "Was"}
+WORD = re.compile(r"\b[a-z]{3,}\b")
 
 
-def names(qa: QA) -> set[str]:
-    return set(NAME.findall(f"{qa.question} {qa.answer}")) - NOT_NAMES
+def names(qa: QA, lowercase: set[str]) -> set[str]:
+    """Capitalised words that the corpus never writes in lowercase, so not sentence openers."""
+    found = NAME.findall(f"{qa.question} {qa.answer}")
+    return {n for n in found if n.lower() not in lowercase}
 
 
 def parse_cross(obj: Any, offered: set[str], anchor_chunk: str) -> list[dict[str, Any]]:
@@ -40,7 +42,8 @@ def parse_cross(obj: Any, offered: set[str], anchor_chunk: str) -> list[dict[str
 def run(gen: Generator, chunks: list[Chunk], pairs: list[QA]) -> list[QA]:
     chapter = {c.chunk_id: c.chapter for c in chunks}
     pool = [qa for qa in pairs if qa.type != QAType.ENTITY]
-    pair_names = {qa.id: names(qa) for qa in pool}
+    lowercase = set(WORD.findall(" ".join(c.text for c in chunks)))
+    pair_names = {qa.id: names(qa, lowercase) for qa in pool}
     doc_freq = Counter(n for ns in pair_names.values() for n in ns)
     rng = random.Random(0)
 
@@ -74,12 +77,23 @@ def _candidates(anchor, pool, pair_names, doc_freq, chapter, rng) -> list[QA]:
     other = [qa for qa in pool if chapter[qa.source_chunks[0]] != chapter[anchor.source_chunks[0]]]
     mine = pair_names[anchor.id]
     score = {qa.id: sum(1 / doc_freq[n] for n in mine & pair_names[qa.id]) for qa in other}
-    linked = sorted((qa for qa in other if score[qa.id]), key=lambda qa: -score[qa.id])[
-        :SHARED_NAME
-    ]
-    taken = {qa.id for qa in linked}
-    rest = [qa for qa in other if qa.id not in taken]
+    ranked = sorted((qa for qa in other if score[qa.id]), key=lambda qa: -score[qa.id])
+    linked = _distinct_answers(ranked)[:SHARED_NAME]
+    taken = {_key(qa) for qa in linked}
+    rest = _distinct_answers(qa for qa in other if _key(qa) not in taken)
     return linked + rng.sample(rest, min(RANDOM_OTHERS, len(rest)))
+
+
+def _key(qa: QA) -> str:
+    return qa.answer.strip().lower()
+
+
+def _distinct_answers(qas) -> list[QA]:
+    """The first pair for each answer, so paraphrases of one fact take one candidate slot."""
+    first: dict[str, QA] = {}
+    for qa in qas:
+        first.setdefault(_key(qa), qa)
+    return list(first.values())
 
 
 def _label(qa: QA) -> str:
