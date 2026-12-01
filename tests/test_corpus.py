@@ -95,3 +95,12 @@ def test_write_chunks_jsonl(tmp_path):
     corpus.write_chunks(corpus.build_chunks(RAW, 1000, 100), out)
     rows = [json.loads(line) for line in out.read_text().splitlines()]
     assert set(rows[0]) == {"chunk_id", "chapter", "position", "text"}
+
+
+def test_overlap_falls_back_to_trailing_sentences_when_last_paragraph_is_long():
+    speech = " ".join(f"Sentence {i} of the long speech." for i in range(20))
+    chunks = chunk_paragraphs([para(60, "a"), speech, para(60, "b")], size=260, overlap=40)
+    assert len(chunks) == 2
+    assert chunks[1].startswith("Sentence ")
+    assert chunks[0].endswith(chunks[1].split("\n\n")[0])
+    assert estimate_tokens(chunks[1].split("\n\n")[0]) <= 40

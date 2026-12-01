@@ -9,6 +9,7 @@ from pathlib import Path
 END_MARKER = re.compile(r"^\*\*\* END OF .*$", re.MULTILINE)
 CHAPTER_HEADING = re.compile(r"^CHAPTER [IVXLCDM]+\.?$")
 BRACKET_NOTE = re.compile(r"\[(?:Illustration|Transcriber)[^\]]*\]", re.IGNORECASE)
+SENTENCE_END = re.compile(r"(?<=[.!?])\s+|(?<=[.!?][\"'])\s+")
 QUOTES = str.maketrans({"“": '"', "”": '"', "‘": "'", "’": "'"})
 
 WORDS_PER_TOKEN = 0.75  # shortcut: no real tokenizer, so tokens ~ words / 0.75
@@ -83,12 +84,24 @@ def chunk_paragraphs(paragraphs: list[str], size: int, overlap: int) -> list[str
 
 def _tail(paragraphs: list[str], budget: int) -> list[str]:
     tail: list[str] = []
+    remaining = budget
     for para in reversed(paragraphs):
-        budget -= estimate_tokens(para)
-        if budget < 0:
+        remaining -= estimate_tokens(para)
+        if remaining < 0:
             break
         tail.insert(0, para)
-    return tail
+    return tail or _trailing_sentences(paragraphs[-1], budget)
+
+
+def _trailing_sentences(paragraph: str, budget: int) -> list[str]:
+    """Last whole sentences of `paragraph` that fit `budget`, as one paragraph."""
+    picked: list[str] = []
+    for sentence in reversed(SENTENCE_END.split(paragraph)):
+        budget -= estimate_tokens(sentence)
+        if budget < 0:
+            break
+        picked.insert(0, sentence)
+    return [" ".join(picked)] if picked else []
 
 
 def build_chunks(raw: str, size: int, overlap: int) -> list[Chunk]:
