@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -24,6 +25,22 @@ def test_cache_hit_skips_inner_call(tmp_path):
     inner = FakeClient()
     client = CachedClient(inner, tmp_path)
     assert client.chat(MSGS) == client.chat(MSGS) == "answer 1"
+    assert inner.calls == 1
+
+
+def test_interrupted_cache_write_leaves_no_corrupt_entry(tmp_path, monkeypatch):
+    real = Path.write_text
+
+    def dying_write(self, text, *a, **k):
+        real(self, text[: len(text) // 2], *a, **k)
+        raise OSError("killed mid-write")
+
+    with monkeypatch.context() as m:
+        m.setattr(Path, "write_text", dying_write)
+        with pytest.raises(OSError):
+            CachedClient(FakeClient(), tmp_path).chat(MSGS)
+    inner = FakeClient()
+    assert CachedClient(inner, tmp_path).chat(MSGS) == "answer 1"
     assert inner.calls == 1
 
 

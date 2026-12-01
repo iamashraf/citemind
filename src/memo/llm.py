@@ -99,7 +99,9 @@ class CachedClient:
             return json.loads(path.read_text())["response"]
         response = self.inner.chat(messages, json_mode=json_mode, **opts)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({**payload, "response": response}))
+        tmp = path.with_suffix(".tmp")  # write then rename, so a kill never leaves a half entry
+        tmp.write_text(json.dumps({**payload, "response": response}))
+        tmp.replace(path)
         return response
 
 
