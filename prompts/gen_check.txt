@@ -1,13 +1,27 @@
-Decide whether this question and answer are self-contained. A reader who has never seen the novel or any other text must be able to understand both.
+You check one question and answer pair written about a novel. The pair will be read alone, with no text beside it. The reader does not need to know the novel or who the people in it are. A person, place or title that is named counts as identified.
 
-They fail if any of these is true:
-- a pronoun or a description such as "the man" or "the old woman" has no name behind it
-- a time word such as "that night", "the next day" or "later" has nothing to anchor it
-- it points at a source: "the passage", "as mentioned", "the narrator"
-- it names an event or object as if the reader knew it: "the meeting", "the letter" with no detail that identifies it
-- the answer leaves part of the question unanswered
+The pair fails only when one of these five defects is present:
+1. A pronoun has no name behind it anywhere in the pair: "What did he bring her?" An answer that speaks as "I" or "you" has this defect.
+2. A person the question is about is only a bare description: "the woman", "the young man", "the visitor".
+3. A time word is relative to an unstated moment: "tomorrow", "that evening", "the next day", "later", "now".
+4. It points at a source: "the passage", "the text", "the author", "the narrator", "as mentioned".
+5. The answer does not give what the question asks for, gives only part of it, or says the information is missing.
+
+None of these is a defect:
+- A surname alone. It is a name.
+- A pronoun in the answer for someone the question names. "He" is fine when the question names him.
+- A short answer: one word, a name or a phrase.
+- An answer that is an ordinary thing or a general description, such as "a drug-store", "wine" or "the history of the town". Do not ask the answer to be more specific or more detailed.
+- A time fixed inside the pair by a month, a date or a named event.
+
+Examples:
+Q: Who sold the mill to Anna Brandt? A: Her uncle, Josef Brandt. -> {"problem": "none", "is_self_contained": true}
+Q: Where did Reeve hide after leaving the Crown Inn? A: He hid in a barn. -> {"problem": "none", "is_self_contained": true}
+Q: Why did the old man leave the next morning? A: He had been insulted. -> {"problem": "'the old man' is not named and 'the next morning' has no anchor", "is_self_contained": false}
+Q: What was the name of Anna Brandt's ship, and where did it sink? A: It was called the Heron. -> {"problem": "the answer does not say where the ship sank", "is_self_contained": false}
 
 Question: $question
 Answer: $answer
 
-Return JSON only: {"is_self_contained": true} or {"is_self_contained": false}
+Return JSON only. Write the problem first, in one line, or "none". Then the verdict:
+{"problem": "...", "is_self_contained": true or false}
