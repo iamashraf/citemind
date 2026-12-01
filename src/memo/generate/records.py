@@ -1,0 +1,59 @@
+"""The QA record shared by every generation pass, and its JSONL files."""
+
+import json
+import re
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+
+QA_DIR = Path("data/qa")
+
+# A question or answer that points at the source instead of standing alone.
+LEAK = re.compile(r"\bc_\d{2,}\b|\b(?:passages?|texts?|chapters?|excerpts?|narrator)\b", re.I)
+
+
+class QAType(StrEnum):
+    DIRECT = "direct"
+    INDIRECT = "indirect"
+    MERGED = "merged"
+    ENTITY = "entity"
+    CONVERGING_CLUES = "converging_clues"
+    PARALLEL_PROPERTY = "parallel_property"
+
+
+@dataclass
+class QA:
+    id: str
+    question: str
+    answer: str
+    type: QAType
+    source_chunks: list[str]
+    pass_no: int
+
+    def to_json(self) -> str:
+        d = {"id": self.id, "question": self.question, "answer": self.answer}
+        d |= {"type": self.type.value, "source_chunks": self.source_chunks, "pass": self.pass_no}
+        return json.dumps(d)
+
+    @classmethod
+    def from_json(cls, line: str) -> QA:
+        d = json.loads(line)
+        return cls(
+            d["id"], d["question"], d["answer"], QAType(d["type"]), d["source_chunks"], d["pass"]
+        )
+
+
+def is_clean(question: str, answer: str) -> bool:
+    return not (LEAK.search(question) or LEAK.search(answer))
+
+
+def read_qa(path: Path) -> list[QA]:
+    return [QA.from_json(line) for line in path.read_text().splitlines() if line]
+
+
+def write_qa(path: Path, records: list[QA]) -> None:
+    """Write atomically so an interrupted run never leaves a half-written file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text("".join(r.to_json() + "\n" for r in records))
+    tmp.replace(path)

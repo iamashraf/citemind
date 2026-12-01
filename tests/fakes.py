@@ -24,3 +24,17 @@ class FakeLLM:
     def chat(self, messages, json_mode=False, **opts):
         self.messages = messages
         return " The cherry. "
+
+
+class FnLLM:
+    """Replies with fn(prompt, opts); counts calls so tests can check for repeats."""
+
+    model = "fn"
+
+    def __init__(self, fn):
+        self.fn = fn
+        self.calls = 0
+
+    def chat(self, messages, json_mode=False, **opts):
+        self.calls += 1
+        return self.fn(messages[-1]["content"], opts)
