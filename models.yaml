@@ -1,0 +1,6 @@
+- ollama_name: qwen2.5:1.5b
+  hf_id: Qwen/Qwen2.5-1.5B-Instruct
+  license: apache-2.0
+- ollama_name: qwen2.5:7b
+  hf_id: Qwen/Qwen2.5-7B-Instruct
+  license: apache-2.0

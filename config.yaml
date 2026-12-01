@@ -1,0 +1,31 @@
+corpus:
+  path: data/raw/novel.txt
+  chunk_tokens: 1000
+  overlap_tokens: 100
+generator:
+  backend: ollama
+  model: qwen3:30b-a3b
+memory:
+  base_model: Qwen/Qwen2.5-1.5B-Instruct
+  system_prompt: Answer from memory in one or two sentences.
+  ollama_name: memo-memory
+train:
+  lora_rank: 64
+  learning_rate: 1.0e-4
+  epochs: 4
+  batch_size: 4
+  max_seq_length: 512
+executive:
+  backend: ollama
+  model: gpt-oss:20b
+  max_sub_questions: 6
+  max_follow_ups: 8
+eval:
+  judge_backend: ollama
+  judge_model: gpt-oss:20b
+rag:
+  embedding_model: nomic-embed-text
+  top_k: 5
+ui:
+  host: 127.0.0.1
+  port: 7860
