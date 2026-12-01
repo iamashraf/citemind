@@ -1,0 +1,91 @@
+import json
+
+import httpx
+import pytest
+
+from memo.llm import CachedClient, OllamaClient, OpenAIClient
+
+
+class FakeClient:
+    model = "fake"
+
+    def __init__(self):
+        self.calls = 0
+
+    def chat(self, messages, json_mode=False, **opts):
+        self.calls += 1
+        return f"answer {self.calls}"
+
+
+MSGS = [{"role": "user", "content": "hi"}]
+
+
+def test_cache_hit_skips_inner_call(tmp_path):
+    inner = FakeClient()
+    client = CachedClient(inner, tmp_path)
+    assert client.chat(MSGS) == client.chat(MSGS) == "answer 1"
+    assert inner.calls == 1
+
+
+def test_cache_persists_across_instances(tmp_path):
+    CachedClient(FakeClient(), tmp_path).chat(MSGS)
+    inner = FakeClient()
+    assert CachedClient(inner, tmp_path).chat(MSGS) == "answer 1"
+    assert inner.calls == 0
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"messages": [{"role": "user", "content": "bye"}]},
+        {"json_mode": True},
+        {"temperature": 0.5},
+    ],
+)
+def test_cache_key_varies_with_inputs(tmp_path, other):
+    inner = FakeClient()
+    client = CachedClient(inner, tmp_path)
+    client.chat(MSGS)
+    client.chat(**{"messages": MSGS, **other})
+    assert inner.calls == 2
+
+
+def test_cache_key_varies_with_model(tmp_path):
+    a, b = FakeClient(), FakeClient()
+    b.model = "other"
+    CachedClient(a, tmp_path).chat(MSGS)
+    CachedClient(b, tmp_path).chat(MSGS)
+    assert b.calls == 1
+
+
+def test_ollama_request_shape():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"message": {"content": "ok"}})
+
+    client = OllamaClient("m", transport=httpx.MockTransport(handler))
+    assert client.chat(MSGS, json_mode=True, temperature=0) == "ok"
+    body = seen["body"]
+    assert seen["path"] == "/api/chat"
+    assert body["stream"] is False and body["think"] is False and body["format"] == "json"
+    assert body["options"] == {"num_ctx": 8192, "temperature": 0}
+
+
+def test_openai_uses_env_key(monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["authorization"] == "Bearer k"
+        assert json.loads(request.content)["response_format"] == {"type": "json_object"}
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    monkeypatch.setenv("OPENAI_API_KEY", "k")
+    client = OpenAIClient("m", transport=httpx.MockTransport(handler))
+    assert client.chat(MSGS, json_mode=True) == "ok"
+
+
+def test_openai_requires_key(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    with pytest.raises(RuntimeError):
+        OpenAIClient("m")
