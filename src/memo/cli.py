@@ -161,6 +161,24 @@ def ask(
     typer.echo(json.dumps(result, indent=2))
 
 
+@app.command("eval")
+def eval_cmd() -> None:
+    """Run all five systems over data/eval/questions.jsonl and write reports/<run_id>/."""
+    from memo import eval as eval_mod
+
+    cfg = load_config(DEFAULT_PATH)
+    if not eval_mod.QUESTIONS_PATH.exists():
+        typer.echo(f"Missing {eval_mod.QUESTIONS_PATH}.", err=True)
+        raise typer.Exit(1)
+    llm = CachedClient(make_client(cfg.executive.backend, cfg.executive.model, num_ctx=32768))
+    base = CachedClient(make_client("ollama", eval_mod.base_ollama_name(cfg)))
+    judge = CachedClient(make_client(cfg.eval.judge_backend, cfg.eval.judge_model))
+    systems = eval_mod.build_systems(cfg, llm, base, OllamaClient(cfg.rag.embedding_model))
+    questions = eval_mod.load_questions()
+    out = eval_mod.run_eval(cfg, questions, systems, judge)
+    typer.echo(f"Wrote {out / 'results.md'}")
+
+
 @app.command()
 def ui() -> None:
     """Start the local demo page."""
