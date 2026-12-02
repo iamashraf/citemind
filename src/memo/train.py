@@ -93,13 +93,18 @@ def mlx_answers(model: str, adapter: str | None, system: str, questions: list[st
     return out
 
 
+# MLX does not divide the LoRA update by rank. Scale 20 at rank 64 diverged (loss stuck near 5);
+# scale 2 learned (loss 5.0 to 1.9 in 300 steps).
+LORA_SCALE = 2.0
+
+
 def lora_command(cfg: Config, run_dir: Path, n_train: int) -> list[str]:
     """Flags checked against `mlx_lm.lora --help` (mlx-lm 0.32.2). Rank has no flag, so it
     goes through the -c YAML file, which also sets LoRA scale and dropout."""
     t = cfg.train
     steps_per_epoch = math.ceil(n_train / t.batch_size)
     (run_dir / "mlx.yaml").write_text(
-        yaml.safe_dump({"lora_parameters": {"rank": t.lora_rank, "scale": 20.0, "dropout": 0.0}})
+        yaml.safe_dump({"lora_parameters": {"rank": t.lora_rank, "scale": LORA_SCALE, "dropout": 0.0}})
     )
     return [
         sys.executable, "-m", "mlx_lm.lora",
