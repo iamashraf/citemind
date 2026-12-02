@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from fakes import FakeEmbedder, FakeLLM
+from fakes import FakeEmbedder, FakeLLM, FnLLM
 from memo import ask
 from memo.ask import Mode, ModeUnavailable
 from memo.config import load_config
@@ -21,11 +21,31 @@ def test_rag_answer_shape(project):
     assert llm.messages[0]["content"] == "system prompt"
 
 
-def test_unbuilt_modes_raise(project):
+def test_unbuilt_modes_raise(project, monkeypatch):
+    monkeypatch.setattr(ask, "list_ollama_models", lambda: [])
     for mode in (Mode.MEMORY, Mode.MEME, Mode.COMPARE):
         with pytest.raises(ModeUnavailable) as err:
             ask.answer("q", mode, CFG, llm=FakeLLM(), embedder=FakeEmbedder())
         assert err.value.reason
+
+
+def _meme_llm():
+    replies = iter(['{"questions": ["a?"]}', '{"done": true}', '{"answer": "Hale."}'])
+    return FnLLM(lambda p, o: next(replies, "The cherry."))
+
+
+def test_meme_and_compare(project, monkeypatch):
+    monkeypatch.setattr(ask, "list_ollama_models", lambda: ["memo-memory:latest"])
+    mem = FnLLM(lambda p, o: "from weights")
+    result = ask.answer("q", "meme", CFG, llm=_meme_llm(), embedder=FakeEmbedder(), memory=mem)
+    assert result["answer"] == "Hale." and result["mode"] == "meme"
+    assert result["trace"][0]["reply"] == "from weights" and result["model_calls"] == 4
+    both = ask.answer(
+        "cherry?", "compare", CFG, llm=_meme_llm(), embedder=FakeEmbedder(), memory=mem
+    )
+    assert both["mode"] == "compare" and both["meme"]["answer"] == "Hale."
+    assert both["rag"]["mode"] == "rag"
+    assert both["model_calls"] == both["meme"]["model_calls"] + both["rag"]["model_calls"]
 
 
 def test_available_modes(project):

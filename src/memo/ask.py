@@ -8,7 +8,8 @@ from typing import Any
 
 import httpx
 
-from memo.config import Config
+from memo.config import Config, load_config
+from memo.executive import run_executive
 from memo.llm import Embedder, LLMClient, OllamaClient, make_client
 from memo.models import list_ollama_models
 from memo.rag import CHUNKS_PATH, INDEX_PATH, retrieve
@@ -40,8 +41,13 @@ def _unavailable(mode: Mode, cfg: Config | None = None) -> str | None:
             return None
         return "no trained Memory yet, run memo train and memo serve"
     if mode is Mode.MEME:
-        return "no trained Memory or Executive loop yet"
-    return "needs MeMo and RAG both working"
+        return _meme_unavailable(cfg)
+    return _meme_unavailable(cfg) or _unavailable(Mode.RAG)
+
+
+def _meme_unavailable(cfg: Config | None = None) -> str | None:
+    cfg = cfg or load_config()
+    return None if _memory_installed(cfg) else f"{cfg.memory.ollama_name} is not in Ollama"
 
 
 def available_modes(cfg: Config | None = None) -> dict[str, dict[str, Any]]:
@@ -79,6 +85,7 @@ def answer(
     cfg: Config,
     llm: LLMClient | None = None,
     embedder: Embedder | None = None,
+    memory: LLMClient | None = None,
 ) -> dict[str, Any]:
     mode = Mode(mode)
     if reason := _unavailable(mode, cfg):
@@ -94,9 +101,15 @@ def answer(
             "model_calls": 1,
             "latency_ms": round((time.perf_counter() - start) * 1000),
         }
-    if mode is not Mode.RAG:
-        raise ModeUnavailable("not implemented yet")
     llm = llm or make_client(cfg.executive.backend, cfg.executive.model)
+    if mode in (Mode.MEME, Mode.COMPARE):
+        memory = memory or OllamaClient(cfg.memory.ollama_name)
+        meme = run_executive(question, cfg, llm, memory)
+        meme["mode"] = "meme"
+        if mode is Mode.MEME:
+            return meme
+        rag = answer(question, Mode.RAG, cfg, llm=llm, embedder=embedder)
+        return _compare(meme, rag)
     embedder = embedder or OllamaClient(cfg.rag.embedding_model)
     start = time.perf_counter()
     text, trace = _answer_rag(question, cfg, llm, embedder)
@@ -106,6 +119,19 @@ def answer(
         "trace": trace,
         "model_calls": 1,
         "latency_ms": round((time.perf_counter() - start) * 1000),
+    }
+
+
+def _compare(meme: dict[str, Any], rag: dict[str, Any]) -> dict[str, Any]:
+    """Both results whole under their own keys; the top level is a summary the CLI can print."""
+    return {
+        "answer": f"MeMo: {meme['answer']}\n\nRAG: {rag['answer']}",
+        "mode": "compare",
+        "trace": {"meme": meme["trace"], "rag": rag["trace"]},
+        "model_calls": meme["model_calls"] + rag["model_calls"],
+        "latency_ms": meme["latency_ms"] + rag["latency_ms"],
+        "meme": meme,
+        "rag": rag,
     }
 
 
