@@ -35,7 +35,17 @@ uv run memo ui          # http://127.0.0.1:7860
 
 `memo index` rebuilds `data/corpus/index.npz` only when the chunks or the embedding model change. The page shows modes that are not built yet as unavailable, with the reason. Pick models with `memo models` or in the page dropdowns.
 
-More steps (prep, generate, train, serve, eval) will be added as each stage lands.
+## Train and serve the Memory
+
+```bash
+uv run memo train                 # LoRA on data/qa/final.jsonl, writes runs/<run_id>/
+uv run memo serve --run <run_id>  # fuse, create memo-memory in Ollama, smoke test
+uv run memo ask "..." --mode memory
+```
+
+`memo train` ends with a closed-book check on 100 training questions. A reply counts as recalled when it matches the stored answer exactly or with token F1 of at least 0.8. The gate is 80%, and the score goes to `runs/<run_id>/metrics.json`. `memo serve` needs 18 of 20 Ollama replies to agree with MLX.
+
+More steps (eval) will be added as each stage lands.
 
 ## Layout
 

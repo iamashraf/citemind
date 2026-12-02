@@ -1,4 +1,5 @@
 import json
+import subprocess
 from pathlib import Path
 from typing import Annotated
 
@@ -7,6 +8,8 @@ import typer
 
 from memo import ask as ask_mod
 from memo import corpus, models, rag
+from memo import serve as serve_mod
+from memo import train as train_mod
 from memo.config import DEFAULT_PATH, load_config
 from memo.generate import generator, records, run
 from memo.llm import CachedClient, OllamaClient, make_client
@@ -108,6 +111,34 @@ def gen(
         typer.echo(f"Generator call failed (rerun to resume): {err}", err=True)
         raise typer.Exit(1) from err
     typer.echo("\n".join(report))
+
+
+@app.command()
+def train() -> None:
+    """Train the Memory with LoRA on data/qa/final.jsonl and check recall."""
+    try:
+        m = train_mod.run(load_config(DEFAULT_PATH), ask_mod.QA_PATH, ask_mod.RUNS_DIR)
+    except (ValueError, OSError, subprocess.CalledProcessError) as err:
+        typer.echo(f"Training failed: {err}", err=True)
+        raise typer.Exit(1) from err
+    typer.echo(f"Run {m['run']}: {m['train_pairs']} train, {m['valid_pairs']} valid pairs")
+    typer.echo(f"Recall {m['near']}/{m['checked']} near, {m['exact']} exact: {m['recall']:.0%}")
+    typer.echo(f"Gate {m['gate']:.0%}: {'PASS' if m['passed'] else 'FAIL'}")
+    if not m["passed"]:
+        raise typer.Exit(1)
+
+
+@app.command()
+def serve(run: Annotated[str, typer.Option(help="Run id under runs/.")]) -> None:
+    """Fuse a run's adapter, create the Memory in Ollama and smoke test it."""
+    try:
+        r = serve_mod.run(load_config(DEFAULT_PATH), ask_mod.RUNS_DIR / run)
+    except (OSError, subprocess.CalledProcessError, httpx.HTTPError) as err:
+        typer.echo(f"Serve failed: {err}", err=True)
+        raise typer.Exit(1) from err
+    typer.echo(f"Smoke test: {r['agree']}/{r['checked']} agree (need {r['required']})")
+    if not r["passed"]:
+        raise typer.Exit(1)
 
 
 @app.command()
