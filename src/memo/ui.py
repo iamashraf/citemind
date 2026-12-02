@@ -35,6 +35,19 @@ def _run(question: str, mode: str, cfg: Config) -> tuple[str, list[dict[str, Any
     return result["answer"], result["trace"], _stats(result)
 
 
+def _turn(question: str, mode: str, cfg: Config) -> tuple[str, Any]:
+    """One chat turn: the assistant message text and the trace for the side panel."""
+    # Compare asks MeMo and RAG; every other mode is a single answer.
+    if mode != "compare":
+        text, trace, stats = _run(question, mode, cfg)
+        return (f"{text}\n\n*{stats}*" if stats else text), trace
+    parts, traces = [], {}
+    for label, m in (("MeMo", "meme"), ("RAG", "rag")):
+        text, traces[label], stats = _run(question, m, cfg)
+        parts.append(f"**{label}**\n\n{text}" + (f"\n\n*{stats}*" if stats else ""))
+    return "\n\n---\n\n".join(parts), traces
+
+
 def build_app(cfg: Config) -> gr.Blocks:
     modes = ask.available_modes()
     mode_choices = [
@@ -48,17 +61,21 @@ def build_app(cfg: Config) -> gr.Blocks:
     executives = sorted({cfg.executive.model, *installed})
     memory_bases = [(b.ollama_name, b.hf_id) for b in models.load_memory_bases()]
 
-    def respond(question: str, mode: str, executive: str, memory_base: str):
+    def respond(question: str, history: list[dict[str, Any]], mode: str, executive: str, base: str):
+        if not question.strip():
+            return history, "", None
         run_cfg = replace(
             cfg,
             executive=replace(cfg.executive, model=executive),
-            memory=replace(cfg.memory, base_model=memory_base),
+            memory=replace(cfg.memory, base_model=base),
         )
-        # Compare asks MeMo and RAG; every other mode is a single column.
-        left, right = ("meme", "rag") if mode == "compare" else (mode, None)
-        a = _run(question, left, run_cfg)
-        b = _run(question, right, run_cfg) if right else ("", [], "")
-        return (*a, *b)
+        text, trace = _turn(question, mode, run_cfg)
+        history = [
+            *history,
+            {"role": "user", "content": question},
+            {"role": "assistant", "content": text},
+        ]
+        return history, "", trace
 
     with gr.Blocks(title="ask-MeMo") as demo:
         gr.Markdown("# ask-MeMo")
@@ -68,21 +85,16 @@ def build_app(cfg: Config) -> gr.Blocks:
             memory = gr.Dropdown(
                 memory_bases, value=cfg.memory.base_model, label="Memory base model"
             )
-        question = gr.Textbox(label="Question", lines=2)
         mode = gr.Radio(mode_choices, value="rag", label="Mode")
+        chat = gr.Chatbot(label="Conversation", height=420)
+        with gr.Accordion("Trace (latest answer)", open=False):
+            trace = gr.JSON(label="Trace")
+        question = gr.Textbox(label="Question", lines=2)
         go = gr.Button("Ask", variant="primary")
-        with gr.Row():
-            with gr.Column():
-                answer_l = gr.Textbox(label="Answer", interactive=False)
-                stats_l = gr.Markdown()
-                trace_l = gr.JSON(label="Trace")
-            with gr.Column():
-                answer_r = gr.Textbox(label="RAG answer (Compare only)", interactive=False)
-                stats_r = gr.Markdown()
-                trace_r = gr.JSON(label="RAG trace")
-        outputs = [answer_l, trace_l, stats_l, answer_r, trace_r, stats_r]
-        go.click(respond, [question, mode, executive, memory], outputs)
-        question.submit(respond, [question, mode, executive, memory], outputs)
+        inputs = [question, chat, mode, executive, memory]
+        outputs = [chat, question, trace]
+        go.click(respond, inputs, outputs)
+        question.submit(respond, inputs, outputs)
         demo.load(lambda: _status_line(cfg), outputs=status)
     return demo
 
