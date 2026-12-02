@@ -72,7 +72,7 @@ def test_status(project, monkeypatch):
 def test_memory_mode_enabled_when_installed(project, monkeypatch):
     monkeypatch.setattr(ask, "list_ollama_models", lambda: ["memo-memory:latest"])
     assert ask.available_modes(CFG)["memory"] == {"enabled": True, "reason": ""}
-    assert not ask.available_modes(CFG)["meme"]["enabled"]
+    assert ask.available_modes(CFG)["meme"]["enabled"]
     llm = FakeLLM()
     result = ask.answer("who?", "memory", CFG, llm=llm)
     assert result["answer"] == "The cherry." and result["mode"] == "memory"

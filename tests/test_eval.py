@@ -74,9 +74,9 @@ def test_run_eval_all_systems_and_skips(env):
         CFG, QUESTIONS, systems, FnLLM(judge_fn), env / "reports", Path("config.yaml")
     )
     report = (out / "results.md").read_text()
-    # B and C are not built yet: skipped with the reason, not a failure
+    # B and C are not installed in Ollama: skipped with the reason, not a failure
     assert "B Memory single turn | skipped: no trained Memory yet" in report
-    assert "C MeMo structured | skipped: no trained Memory or Executive loop yet" in report
+    assert "C MeMo structured | skipped: memo-memory is not in Ollama" in report
     rows = [json.loads(line) for line in (out / "judgments.jsonl").read_text().splitlines()]
     assert {r["system"] for r in rows} == {"A", "D", "E"}
     assert all(r["judge_raw"] for r in rows)
