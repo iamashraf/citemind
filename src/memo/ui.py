@@ -49,7 +49,7 @@ def _turn(question: str, mode: str, cfg: Config) -> tuple[str, Any]:
 
 
 def build_app(cfg: Config) -> gr.Blocks:
-    modes = ask.available_modes()
+    modes = ask.available_modes(cfg)
     mode_choices = [
         (m if info["enabled"] else f"{m} (unavailable: {info['reason']})", m)
         for m, info in modes.items()

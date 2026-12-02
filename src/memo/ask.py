@@ -31,19 +31,21 @@ class ModeUnavailable(Exception):
         self.reason = reason
 
 
-def _unavailable(mode: Mode) -> str | None:
-    """Why a mode cannot run yet, or None when it can."""
+def _unavailable(mode: Mode, cfg: Config | None = None) -> str | None:
+    """Why a mode cannot run yet, or None when it can. Memory needs cfg to check Ollama."""
     if mode is Mode.RAG:
         return None if CHUNKS_PATH.exists() else "no chunks yet, run memo prep"
     if mode is Mode.MEMORY:
-        return "no trained Memory yet"
+        if cfg is not None and _memory_installed(cfg):
+            return None
+        return "no trained Memory yet, run memo train and memo serve"
     if mode is Mode.MEME:
         return "no trained Memory or Executive loop yet"
     return "needs MeMo and RAG both working"
 
 
-def available_modes() -> dict[str, dict[str, Any]]:
-    reasons = {mode: _unavailable(mode) for mode in Mode}
+def available_modes(cfg: Config | None = None) -> dict[str, dict[str, Any]]:
+    reasons = {mode: _unavailable(mode, cfg) for mode in Mode}
     return {m.value: {"enabled": r is None, "reason": r or ""} for m, r in reasons.items()}
 
 
@@ -63,6 +65,14 @@ def _answer_rag(
     return llm.chat(messages, temperature=0).strip(), trace
 
 
+def _answer_memory(question: str, cfg: Config, llm: LLMClient) -> str:
+    messages = [
+        {"role": "system", "content": cfg.memory.system_prompt},
+        {"role": "user", "content": question},
+    ]
+    return llm.chat(messages, temperature=0).strip()
+
+
 def answer(
     question: str,
     mode: Mode | str,
@@ -71,8 +81,19 @@ def answer(
     embedder: Embedder | None = None,
 ) -> dict[str, Any]:
     mode = Mode(mode)
-    if reason := _unavailable(mode):
+    if reason := _unavailable(mode, cfg):
         raise ModeUnavailable(reason)
+    if mode is Mode.MEMORY:
+        llm = llm or OllamaClient(cfg.memory.ollama_name)
+        start = time.perf_counter()
+        text = _answer_memory(question, cfg, llm)
+        return {
+            "answer": text,
+            "mode": mode.value,
+            "trace": [{"question": question, "reply": text}],
+            "model_calls": 1,
+            "latency_ms": round((time.perf_counter() - start) * 1000),
+        }
     if mode is not Mode.RAG:
         raise ModeUnavailable("not implemented yet")
     llm = llm or make_client(cfg.executive.backend, cfg.executive.model)

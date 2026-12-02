@@ -14,5 +14,6 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setattr(ask, "QA_PATH", tmp_path / "final.jsonl")
     monkeypatch.setattr(ask, "RUNS_DIR", tmp_path / "runs")
     monkeypatch.setattr(ask, "RAG_PROMPT", tmp_path / "rag.txt")
+    monkeypatch.setattr(ask, "list_ollama_models", lambda: [])  # tests never reach Ollama
     (tmp_path / "rag.txt").write_text("system prompt")
     return tmp_path

@@ -31,7 +31,7 @@ def test_unbuilt_modes_raise(project):
 def test_available_modes(project):
     modes = ask.available_modes()
     assert modes["rag"] == {"enabled": True, "reason": ""}
-    assert not modes["memory"]["enabled"] and modes["memory"]["reason"] == "no trained Memory yet"
+    assert not modes["memory"]["enabled"] and "no trained Memory yet" in modes["memory"]["reason"]
     assert set(modes) == {"rag", "memory", "meme", "compare"}
 
 
@@ -47,3 +47,14 @@ def test_status(project, monkeypatch):
         "latest_run": {"run": "r1", "recall": 0.8},
         "memory_in_ollama": True,
     }
+
+
+def test_memory_mode_enabled_when_installed(project, monkeypatch):
+    monkeypatch.setattr(ask, "list_ollama_models", lambda: ["memo-memory:latest"])
+    assert ask.available_modes(CFG)["memory"] == {"enabled": True, "reason": ""}
+    assert not ask.available_modes(CFG)["meme"]["enabled"]
+    llm = FakeLLM()
+    result = ask.answer("who?", "memory", CFG, llm=llm)
+    assert result["answer"] == "The cherry." and result["mode"] == "memory"
+    assert result["model_calls"] == 1 and result["trace"][0]["question"] == "who?"
+    assert llm.messages[0] == {"role": "system", "content": CFG.memory.system_prompt}
