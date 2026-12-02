@@ -14,3 +14,4 @@ reports/
 *.safetensors
 *.gguf
 *.npz
+.claude/
