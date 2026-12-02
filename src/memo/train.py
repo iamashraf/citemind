@@ -104,7 +104,9 @@ def lora_command(cfg: Config, run_dir: Path, n_train: int) -> list[str]:
     t = cfg.train
     steps_per_epoch = math.ceil(n_train / t.batch_size)
     (run_dir / "mlx.yaml").write_text(
-        yaml.safe_dump({"lora_parameters": {"rank": t.lora_rank, "scale": LORA_SCALE, "dropout": 0.0}})
+        yaml.safe_dump(
+            {"lora_parameters": {"rank": t.lora_rank, "scale": LORA_SCALE, "dropout": 0.0}}
+        )
     )
     return [
         sys.executable, "-m", "mlx_lm.lora",

@@ -45,6 +45,14 @@ uv run memo ask "..." --mode memory
 
 `memo train` ends with a closed-book check on 100 training questions. A reply counts as recalled when it matches the stored answer exactly or with token F1 of at least 0.8. The gate is 80%, and the score goes to `runs/<run_id>/metrics.json`. `memo serve` needs 18 of 20 Ollama replies to agree with MLX.
 
+### GGUF step
+
+Ollama 0.40 cannot import MLX-fused Qwen2 weights, so `memo serve` loads a GGUF. After the first `memo serve` fuses the adapter, convert `runs/<run_id>/fused` with llama.cpp's `convert_hf_to_gguf.py` (use a release matching your `llama-cli --version`, and its `gguf-py`). Save the result as `runs/<run_id>/memo-memory.gguf` and run `memo serve` again.
+
+```bash
+python convert_hf_to_gguf.py runs/<run_id>/fused --outtype f16 --outfile runs/<run_id>/memo-memory.gguf
+```
+
 More steps (eval) will be added as each stage lands.
 
 ## Layout

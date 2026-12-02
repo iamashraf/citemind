@@ -14,6 +14,7 @@ def trained(tmp_path):
     run_dir = tmp_path / "r1"
     (run_dir / "adapter").mkdir(parents=True)
     train.write_files(make_qa(), CFG.memory.system_prompt, run_dir / "data")
+    (run_dir / "memo-memory.gguf").write_bytes(b"gguf")
     return run_dir
 
 
@@ -34,7 +35,8 @@ def test_serve_creates_model_and_is_idempotent(trained):
     result, calls = run_serve(trained, lambda q: "x")
     assert result["agree"] == 20 and result["passed"]
     modelfile = (trained / "Modelfile").read_text()
-    assert f"FROM {(trained / 'fused').resolve()}" in modelfile
+    assert f"FROM {(trained / 'memo-memory.gguf').resolve()}" in modelfile
+    assert "<|im_start|>assistant" in modelfile and "PARAMETER stop <|im_end|>" in modelfile
     assert CFG.memory.system_prompt in modelfile and "PARAMETER temperature 0" in modelfile
     assert calls[-1] == ["ollama", "create", "memo-memory", "-f", str(trained / "Modelfile")]
     assert "mlx_lm.fuse" in calls[0]
@@ -60,3 +62,9 @@ def test_runner_failure_propagates(trained):
 
     with pytest.raises(subprocess.CalledProcessError):
         serve.run(CFG, trained, runner, lambda *a: [], lambda q: "")
+
+
+def test_serve_needs_a_gguf(trained):
+    (trained / "memo-memory.gguf").unlink()
+    with pytest.raises(FileNotFoundError, match="GGUF"):
+        run_serve(trained, lambda q: "x")

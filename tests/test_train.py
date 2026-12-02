@@ -55,7 +55,7 @@ def test_near_match():
 
 def test_lora_command_flags(tmp_path):
     cmd = train.lora_command(CFG, tmp_path, 100)
-    assert "--mask-prompt" in cmd and cmd[cmd.index("--iters") + 1] == str(4 * 25)
+    assert "--mask-prompt" in cmd and cmd[cmd.index("--iters") + 1] == str(CFG.train.epochs * 25)
     assert cmd[cmd.index("--num-layers") + 1] == "-1"
     assert yaml.safe_load((tmp_path / "mlx.yaml").read_text())["lora_parameters"]["rank"] == 64
 

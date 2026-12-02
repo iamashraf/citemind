@@ -32,10 +32,34 @@ def fuse(cfg: Config, run_dir: Path, runner: Runner) -> Path:
     return fused
 
 
-def write_modelfile(cfg: Config, run_dir: Path, fused: Path) -> Path:
+# Qwen2.5 ChatML, the format apply_chat_template gives in training. A mismatch ruins recall.
+TEMPLATE = """{{- if .System }}<|im_start|>system
+{{ .System }}<|im_end|>
+{{ end }}<|im_start|>user
+{{ .Prompt }}<|im_end|>
+<|im_start|>assistant
+{{ .Response }}<|im_end|>
+"""
+
+
+def gguf_path(run_dir: Path) -> Path:
+    """Ollama 0.40 cannot import MLX-fused Qwen2 weights, so it loads a GGUF made from them.
+    Make it with llama.cpp's convert_hf_to_gguf.py (see README) and save it in the run folder."""
+    path = run_dir / "memo-memory.gguf"
+    if not path.exists():
+        raise FileNotFoundError(
+            f"{path} is missing: convert {run_dir / 'fused'} to GGUF, see README"
+        )
+    return path
+
+
+def write_modelfile(cfg: Config, run_dir: Path, gguf: Path) -> Path:
     path = run_dir / "Modelfile"
     system = cfg.memory.system_prompt
-    path.write_text(f'FROM {fused.resolve()}\nSYSTEM """{system}"""\nPARAMETER temperature 0\n')
+    path.write_text(
+        f'FROM {gguf.resolve()}\nTEMPLATE """{TEMPLATE}"""\nSYSTEM """{system}"""\n'
+        "PARAMETER temperature 0\nPARAMETER stop <|im_end|>\n"
+    )
     return path
 
 
@@ -71,7 +95,7 @@ def run(
     if not (run_dir / "adapter").exists():
         raise FileNotFoundError(f"no adapter in {run_dir}, run memo train first")
     fused = fuse(cfg, run_dir, runner)
-    modelfile = write_modelfile(cfg, run_dir, fused)
+    modelfile = write_modelfile(cfg, run_dir, gguf_path(run_dir))
     # ollama create replaces a model of the same name, so rerunning is safe
     runner(["ollama", "create", cfg.memory.ollama_name, "-f", str(modelfile)], check=True)
     if ask_ollama is None:
