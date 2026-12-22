@@ -5,8 +5,9 @@ from dataclasses import dataclass
 from importlib.metadata import version
 
 from citemind.config import Limits, Provider
+from citemind.provider.ingest_record import DOC_ID_PATTERN, RESERVED, max_body_bytes
 
-CONTRACT = "0.3"  # read paths only: supports.ingest is absent
+CONTRACT = "0.3"
 RETRY_MS = 1000
 RETRY_AFTER = {"Retry-After": str(RETRY_MS // 1000)}  # on every 429 and 503
 MAX_LABELS, MAX_LABEL_CHARS = 32, 64
@@ -93,9 +94,11 @@ def provider_info(cfg: Provider) -> dict:
     return {"name": cfg.name, "version": version("citemind")}
 
 
-def capabilities(cfg: Provider, index_version: str, labels: frozenset[str]) -> dict:
+def capabilities(
+    cfg: Provider, index_version: str, labels: frozenset[str], ingest: bool = False
+) -> dict:
     lim = cfg.limits
-    return {
+    caps = {
         "contract": CONTRACT,
         "provider": provider_info(cfg),
         "index_version": index_version,
@@ -113,3 +116,15 @@ def capabilities(cfg: Provider, index_version: str, labels: frozenset[str]) -> d
         "supports": {"draft": False, "as_of": False, "include_superseded": False, "tags": False},
         "p95_ms": None,
     }
+    if ingest:  # synchronous: embedding one document is fast, so a PUT answers 200
+        caps["supports"] |= {"ingest": True, "ingest_async": False}
+        caps["limits"] |= {
+            "max_document_bytes": lim.max_document_bytes,
+            "max_documents": lim.max_documents,
+            "max_ingest_body_bytes": max_body_bytes(lim.max_document_bytes),
+            "document_id_pattern": DOC_ID_PATTERN,
+            "reserved_ids": list(RESERVED),
+        }
+        if cfg.ingest_labels is not None:
+            caps["ingest_labels"] = sorted(cfg.ingest_labels)
+    return caps

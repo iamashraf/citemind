@@ -40,6 +40,12 @@ provider:
   # from `citemind calibrate` on the Synapse seed, tune set only (2026-12-22). Re-run after any corpus change.
   min_score: 0.6504
   low_confidence_score: 0.7562
+  # Ingest (PUT/DELETE/GET /v1/documents) is off unless write_token_file is set. The write token
+  # must differ from the read token. With tls, write_allowed_san must not overlap allowed_san.
+  # write_token_file: data/provider/write-token
+  # write_allowed_san: [spiffe://synapse.internal/ingest]
+  # ingest_dir: data/provider/store   # seeded once from corpus.path
+  # ingest_labels: [public, verified]  # allowlist for PUT labels; unset allows any
   # tls:
   #   cert: data/provider/server.crt
   #   key: data/provider/server.key
@@ -51,3 +57,4 @@ provider:
     max_deadline_ms: 2300
     max_body_bytes: 16384
     max_concurrency: 2
+    max_connections: 32

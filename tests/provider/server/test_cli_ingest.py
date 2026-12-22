@@ -1,0 +1,50 @@
+"""citemind provider with provider.write_token_file set: the store is wired, ingest is on."""
+
+import yaml
+from typer.testing import CliRunner
+
+from citemind.cli import app
+from citemind.provider.server import http
+
+
+def config(tmp_path, **provider):
+    with open("config.yaml") as f:
+        raw = yaml.safe_load(f)
+    (tmp_path / "corpus").mkdir(exist_ok=True)
+    (tmp_path / "read").write_text("read-token")
+    (tmp_path / "write").write_text("write-token")
+    raw["corpus"]["path"] = str(tmp_path / "corpus")
+    raw["provider"] |= {"port": 0, "token_file": str(tmp_path / "read")} | provider
+    path = tmp_path / "config.yaml"
+    path.write_text(yaml.safe_dump(raw))
+    return path
+
+
+def run(tmp_path, monkeypatch, embedder, **provider):
+    monkeypatch.setattr("citemind.cli_provider.OllamaClient", lambda *a: embedder)
+
+    def stop(self, *a):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(http._Server, "serve_forever", stop)
+    return CliRunner().invoke(app, ["provider", "--config", str(config(tmp_path, **provider))])
+
+
+def test_ingest_is_on_only_with_a_write_token_file(tmp_path, monkeypatch, embedder):
+    off = run(tmp_path, monkeypatch, embedder)
+    assert off.exit_code == 0 and "read only" in off.output
+    on = run(
+        tmp_path, monkeypatch, embedder,
+        write_token_file=str(tmp_path / "write"), ingest_dir=str(tmp_path / "store"),
+    )  # fmt: skip
+    assert on.exit_code == 0 and "ingest on" in on.output and (tmp_path / "store").is_dir()
+
+
+def test_refuses_without_an_ingest_dir_or_with_equal_tokens(tmp_path, monkeypatch, embedder):
+    bad = run(tmp_path, monkeypatch, embedder, write_token_file=str(tmp_path / "write"))
+    assert bad.exit_code == 1 and "ingest_dir" in bad.output
+    same = run(
+        tmp_path, monkeypatch, embedder, write_token_file=str(tmp_path / "read"),
+        ingest_dir=str(tmp_path / "store"),
+    )  # fmt: skip
+    assert same.exit_code == 1 and "must differ" in same.output

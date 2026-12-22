@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -69,8 +70,9 @@ def _load(doc_id: str, raw: str) -> tuple[DocumentRecord | None, str]:
     return record, ""
 
 
-def build_snapshot(folder: Path, embedder: Embedder) -> Snapshot:
-    spans: list[Span] = []
+def read_folder(folder: Path) -> tuple[list[DocumentRecord], list[tuple[str, str]]]:
+    """The readable documents of a folder, and (id, reason) for each one that is not."""
+    records: list[DocumentRecord] = []
     skipped: list[tuple[str, str]] = []
     root = folder.resolve()
     for file in sorted(folder.rglob("*.md")):
@@ -83,12 +85,53 @@ def build_snapshot(folder: Path, embedder: Embedder) -> Snapshot:
             # no newline translation: spans stay verbatim
             record, reason = _load(doc_id, file.read_bytes().decode())
         if record:
-            spans += split_spans(record)
+            records.append(record)
         else:
             skipped.append((doc_id, reason))
             log.warning("skipped document %s: %s", doc_id, reason)  # the id only, never text
-    texts = [s.embed_text for s in spans]
-    rows = [v for i in range(0, len(texts), BATCH) for v in embedder.embed(texts[i : i + BATCH])]
-    vectors = _unit(np.array(rows, dtype=np.float32)) if rows else np.zeros((0, 0), np.float32)
+    return records, skipped
+
+
+def embed_spans(
+    spans: list[Span],
+    embedder: Embedder,
+    known: Mapping[str, np.ndarray] | None = None,
+    timeout: float | None = None,
+) -> np.ndarray:
+    """One unit row per span. A span whose embed_text is in known costs no call."""
+    known = known or {}
+    todo = list(dict.fromkeys(s.embed_text for s in spans if s.embed_text not in known))
+    rows = [
+        v for i in range(0, len(todo), BATCH) for v in embedder.embed(todo[i : i + BATCH], timeout)
+    ]
+    fresh = dict(zip(todo, _unit(np.array(rows, dtype=np.float32)) if rows else [], strict=True))
+    found = [known[s.embed_text] if s.embed_text in known else fresh[s.embed_text] for s in spans]
+    return np.stack(found) if found else np.zeros((0, 0), np.float32)
+
+
+def snapshot_of(
+    records: list[DocumentRecord], embedder: Embedder, skipped: list[tuple[str, str]] | None = None
+) -> Snapshot:
+    spans = [s for r in sorted(records, key=lambda r: r.id) for s in split_spans(r)]
+    vectors = embed_spans(spans, embedder)
     vectors.flags.writeable = False
-    return Snapshot(tuple(spans), vectors, _version(spans, embedder.model), tuple(skipped))
+    return Snapshot(tuple(spans), vectors, _version(spans, embedder.model), tuple(skipped or ()))
+
+
+def build_snapshot(folder: Path, embedder: Embedder) -> Snapshot:
+    records, skipped = read_folder(folder)
+    return snapshot_of(records, embedder, skipped)
+
+
+def derive(
+    old: Snapshot, drop: frozenset[str], spans: list[Span], vectors: np.ndarray, model: str
+) -> Snapshot:
+    """The next snapshot: old without the documents in drop, plus these spans. Built beside the
+    old one, which stays valid for every reader that holds it."""
+    rows = [(s, old.vectors[i]) for i, s in enumerate(old.spans) if s.doc_id not in drop]
+    rows += list(zip(spans, vectors, strict=True))
+    rows.sort(key=lambda r: (r[0].doc_id, r[0].n))
+    merged = np.stack([v for _, v in rows]) if rows else np.zeros((0, 0), np.float32)
+    merged.flags.writeable = False
+    ordered = [s for s, _ in rows]
+    return Snapshot(tuple(ordered), merged, _version(ordered, model), old.skipped)

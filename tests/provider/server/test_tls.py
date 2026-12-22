@@ -4,15 +4,18 @@ import os
 import shutil
 import socket
 import ssl
+from dataclasses import replace
 
 import pytest
 
 from citemind.config import Tls
-from citemind.provider.server import auth
+from citemind.provider.server import auth, http
 
-from .conftest import SYNAPSE, Client
+from .conftest import SYNAPSE, TOKEN, Client
 from .pki import Authority
 
+WRITER = "spiffe://synapse.internal/ingest"
+WRITE = "w-token"  # noqa: S105
 pytestmark = pytest.mark.skipif(shutil.which("openssl") is None, reason="needs the openssl CLI")
 
 
@@ -24,6 +27,7 @@ def pki(tmp_path_factory):
         "good": good,
         "server": good.issue("server", server=True),
         "synapse": good.issue("synapse", server=False, uri=SYNAPSE),
+        "writer": good.issue("writer", server=False, uri=WRITER),
         "stranger_san": good.issue("stranger-san", server=False, uri="spiffe://evil/x"),
         "wrong_ca": other.issue("wrong-ca", server=False, uri=SYNAPSE),
     }
@@ -172,3 +176,44 @@ def test_a_failed_reload_is_retried_at_the_next_interval(tls, monkeypatch):
     assert reloader.context is first  # the transient failure keeps the old certificate
     clock[0] = 4
     assert reloader.context is not first and len(tries) == 2
+
+
+def ingest_server(serve, tls, make_store, **over):
+    srv = serve(
+        {"tls": tls, "write_allowed_san": [WRITER], **over},
+        reloader=auth.TlsReloader(tls),
+        store=make_store(),
+        write_token=WRITE,
+    )
+    return srv
+
+
+def test_i1_a_read_identity_cannot_write_and_a_write_identity_cannot_read(
+    serve, tls, pki, make_store, put_body
+):
+    srv = ingest_server(serve, tls, make_store)
+    reader, writer = client_context(pki, pki["synapse"]), client_context(pki, pki["writer"])
+    read_route = get(srv, writer)  # the write identity with the read token
+    assert (read_route[0], read_route[2]["error"]) == (403, "forbidden")
+    ground = {"query": "fee", "labels": ["public"], "deadline_ms": 900}
+    assert Client(srv.server_port, writer).request("POST", "/v1/ground", ground)[0] == 403
+    for method, path in [("GET", "/v1/documents"), ("PUT", "/v1/documents/fees")]:
+        body = put_body() if method == "PUT" else None
+        status, _, out = Client(srv.server_port, reader).request(method, path, body, token=WRITE)
+        assert (status, out["error"]) == (403, "forbidden")
+    ok = Client(srv.server_port, writer).request(
+        "PUT", "/v1/documents/fees", put_body(), token=WRITE
+    )
+    assert ok[0] == 200
+    wrong_token = Client(srv.server_port, writer).request("GET", "/v1/documents", token=TOKEN)
+    assert wrong_token[0] == 401  # the right identity still needs the write token
+
+
+def test_i1_mutual_tls_ingest_needs_a_separate_write_identity(
+    serve, tls, make_store, cfg, retriever
+):
+    reloader, store = auth.TlsReloader(tls), make_store()
+    for san in ([], [SYNAPSE], [WRITER, SYNAPSE]):
+        c = replace(cfg, tls=tls, write_allowed_san=san)
+        with pytest.raises(ValueError, match="write_allowed_san"):
+            http.make_server(c, retriever, TOKEN, reloader, store, WRITE)

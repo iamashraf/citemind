@@ -70,6 +70,9 @@ class Limits:
     max_deadline_ms: int = 2300  # Synapse's total budget
     max_body_bytes: int = 16 * 1024
     max_concurrency: int = 2
+    max_connections: int = 32  # open sockets, TLS handshake and slow clients included
+    max_document_bytes: int = 262_144  # ingest only: the largest text a PUT may carry
+    max_documents: int = 1000  # ingest only
 
 
 @dataclass
@@ -90,6 +93,10 @@ class Provider:
     low_confidence_score: float | None = None
     tls: Tls | None = None
     limits: Limits = field(default_factory=Limits)
+    write_token_file: str | None = None  # unset: ingest is off and /v1/documents is 404
+    write_allowed_san: list[str] = field(default_factory=list)  # needed with tls and ingest
+    ingest_dir: str | None = None  # the document store; seeded from corpus.path once
+    ingest_labels: list[str] | None = None  # allowlist for PUT labels; unset: any label
 
 
 @dataclass

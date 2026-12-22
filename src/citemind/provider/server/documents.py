@@ -1,0 +1,120 @@
+"""The /v1/documents routes: HTTP in, one DocumentStore call, HTTP out. Every write is audited."""
+
+import logging
+import re
+from datetime import datetime
+from email.message import Message
+from typing import Protocol
+from urllib.parse import parse_qs, unquote
+
+from citemind.provider.ingest_record import Rejected
+from citemind.provider.server.contract import Invalid
+from citemind.provider.store import DocumentStore
+
+log = logging.getLogger("citemind.provider")
+PREFIX = "/v1/documents"
+SAFE_ID = re.compile(r"[a-z0-9._/-]{1,160}")  # an id is logged only in this shape
+STATES = ("pending", "indexed", "failed", "withdrawn")
+
+
+class Exchange(Protocol):
+    """The part of the HTTP handler these routes use."""
+
+    command: str
+    headers: Message
+    trace: str
+
+    def _send(self, status: int, payload: dict, headers: dict | None = None) -> int: ...
+    def _fail(self, status: int, code: str, field: str | None = None) -> int: ...
+    def _read_json(self, limit: int) -> object: ...
+    def _write_denied(self) -> int | None: ...
+
+
+def audit(ex: Exchange, op: str, doc_id: str, **seen: object) -> None:
+    """One line per write: ids, counts and hashes only. Never text, title or label values."""
+    old, new = str(seen.pop("old", "")), str(seen.pop("new", ""))
+    fields = {"revision": "-", "sha": "-", "bytes": 0, "labels": 0, "supersedes": 0, "result": "-"}
+    fields |= seen
+    shown = doc_id if SAFE_ID.fullmatch(doc_id) else "-"
+    log.info(
+        "audit op=%s id=%s %s old=%s new=%s trace=%s", op, shown,
+        " ".join(f"{k}={v}" for k, v in fields.items()), old[:12] or "-", new[:12] or "-", ex.trace,
+    )  # fmt: skip
+
+
+def _listing(store: DocumentStore, args: dict) -> tuple[int, dict]:
+    state, raw = args.get("state", [""])[0], args.get("updated_since", [""])[0]
+    if state and state not in STATES:
+        raise Rejected(422, "invalid", "state")
+    since = None
+    if raw:
+        try:
+            since = datetime.fromisoformat(raw)
+        except ValueError:
+            raise Rejected(422, "invalid", "updated_since") from None
+        if since.tzinfo is None:  # a time without a zone means different things to the two sides
+            raise Rejected(422, "invalid", "updated_since")
+    found, nxt = store.list(args.get("cursor", [""])[0], state, since)
+    return 200, {"documents": found, **({"next": nxt} if nxt else {})}
+
+
+def _write(
+    ex: Exchange, store: DocumentStore, doc_id: str, args: dict, seen: dict
+) -> tuple[int, dict]:
+    before = store.snapshot.index_version
+    if ex.command == "PUT":
+        body = ex._read_json(store.max_body)
+        if isinstance(body, dict):
+            seen["revision"] = body["revision"] if type(body.get("revision")) is int else 1
+            seen["labels"] = len(body["labels"]) if isinstance(body.get("labels"), list) else 0
+            seen["supersedes"] = (
+                len(body["supersedes"]) if isinstance(body.get("supersedes"), list) else 0
+            )
+        dry = args.get("dry_run", [""])[0] in ("true", "1")
+        state, result = store.put(doc_id, body, dry_run=dry)
+        op = "dry_run" if dry else "put"
+    else:
+        state, result = store.withdraw(doc_id, args.get("reason", ["withdrawn"])[0])
+        op = "delete"
+    audit(ex, op, doc_id, result=result, old=before, new=state["index_version"],
+          sha=state.get("record_sha256", "-"), **seen)  # fmt: skip
+    if result == "valid":
+        keys = ("id", "revision", "record_sha256", "content_sha256", "index_version")
+        return 200, {k: state[k] for k in keys} | {"valid": True}
+    return 200, state
+
+
+def serve(ex: Exchange, store: DocumentStore, path: str, query: str) -> int:
+    doc_id = unquote(path.removeprefix(PREFIX + "/")) if path != PREFIX else None
+    if doc_id == "":
+        return ex._fail(404, "not_found")
+    allowed = ("GET",) if doc_id is None else ("GET", "PUT", "DELETE")
+    if ex.command not in allowed:
+        return ex._send(405, {"error": "method_not_allowed"}, {"Allow": ", ".join(allowed)})
+    if (denied := ex._write_denied()) is not None:
+        return denied
+    args = parse_qs(query)
+    length = str(ex.headers.get("Content-Length", ""))
+    seen: dict = {"bytes": int(length) if length.isascii() and length.isdigit() else 0}
+    try:
+        if doc_id is None:
+            return ex._send(*_listing(store, args))
+        if ex.command == "GET":
+            state = store.get(doc_id)
+            return ex._send(*((200, state) if state else (404, {"error": "not_found"})))
+        return ex._send(*_write(ex, store, doc_id, args, seen))
+    except Invalid as err:
+        field = str(err)
+        status, code = {"content_type": (415, "invalid"), "too_large": (413, "too_large")}.get(
+            field, (422, "invalid")
+        )
+        result = code
+        out = (status, code, "body" if field == "too_large" else field)
+    except Rejected as err:
+        result = err.error
+        out = (err.status, err.error, err.field)
+    except Exception:  # a bug is a 500 for the caller, but still leaves an audit line
+        audit(ex, ex.command.lower(), doc_id or "-", result="error", **seen)
+        raise
+    audit(ex, ex.command.lower(), doc_id or "-", result=result, **seen)
+    return ex._fail(*out)

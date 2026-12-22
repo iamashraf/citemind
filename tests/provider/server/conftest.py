@@ -112,11 +112,11 @@ def serve(cfg, retriever):
     """serve(cfg=..., retriever=...) -> Client; stopped at teardown."""
     stack = []
 
-    def start(cfg_over=None, ret=None, reloader=None, **limits):
+    def start(cfg_over=None, ret=None, reloader=None, store=None, write_token=None, **limits):
         c = replace(cfg, **(cfg_over or {}))
         if limits:
             c = replace(c, limits=replace(c.limits, **limits))
-        server = provider_http.make_server(c, ret or retriever, TOKEN, reloader)
+        server = provider_http.make_server(c, ret or retriever, TOKEN, reloader, store, write_token)
         ctx = running(server)
         ctx.__enter__()
         stack.append(ctx)

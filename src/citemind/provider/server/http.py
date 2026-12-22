@@ -3,6 +3,7 @@
 Standard library only. No response or log line holds a question, a document or exception text.
 """
 
+import hmac
 import json
 import logging
 import re
@@ -14,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import cast
 
 from citemind.config import Provider
-from citemind.provider.server import auth
+from citemind.provider.server import auth, documents
 from citemind.provider.server.contract import (
     RETRY_AFTER,
     Invalid,
@@ -24,6 +25,7 @@ from citemind.provider.server.contract import (
     validate,
 )
 from citemind.provider.server.ground import Retriever, ground
+from citemind.provider.store import DocumentStore
 
 log = logging.getLogger("citemind.provider")
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
@@ -52,6 +54,7 @@ class Handler(BaseHTTPRequestHandler):
     peer_cert: dict
     received: float
     request_id: str
+    trace: str = "-"
 
     @property
     def srv(self) -> _Server:
@@ -88,13 +91,13 @@ class Handler(BaseHTTPRequestHandler):
         retry = RETRY_AFTER if status in (429, 503) else None
         return self._send(status, error_body(code, field, self.request_id), retry)
 
-    def _read_json(self) -> object:
+    def _read_json(self, limit: int) -> object:
         if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
             raise Invalid("content_type")
         length = self.headers.get("Content-Length", "")
         if not (length.isascii() and length.isdigit()):
             raise Invalid("body")
-        if int(length) > self.srv.cfg.limits.max_body_bytes:  # refused before the body is read
+        if int(length) > limit:  # refused before the body is read
             raise Invalid("too_large")
         try:
             return json.loads(self.rfile.read(int(length)).decode("utf-8"))  # not UTF-16/32
@@ -103,7 +106,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _ground(self) -> int:
         try:
-            request = validate(self._read_json(), self.srv.cfg.limits)
+            request = validate(
+                self._read_json(self.srv.cfg.limits.max_body_bytes), self.srv.cfg.limits
+            )
         except Unsupported as err:
             return self._fail(422, "unsupported_field", str(err))
         except Invalid as err:
@@ -127,8 +132,26 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             self.srv.slots.release()
 
+    def _denied(self, token: str, identities: list[str]) -> int | None:
+        """Sends 403 or 401 and returns the status, or None when the caller may pass."""
+        if self.srv.reloader and not auth.san_allowed(self.peer_cert, identities):
+            return self._fail(403, "forbidden")
+        if not auth.bearer_ok(self.headers.get("Authorization", ""), token):
+            return self._send(
+                401, error_body("unauthorized", request_id=self.request_id),
+                {"WWW-Authenticate": "Bearer"},
+            )  # fmt: skip
+        return None
+
+    def _write_denied(self) -> int | None:
+        return self._denied(self.srv.write_token or "", self.srv.cfg.write_allowed_san)
+
     def _route(self) -> int:
-        path = self.path.partition("?")[0]
+        path, _, query = self.path.partition("?")
+        if path == documents.PREFIX or path.startswith(documents.PREFIX + "/"):
+            if self.srv.store is None:  # ingest is off: the routes do not exist
+                return self._fail(404, "not_found")
+            return documents.serve(self, self.srv.store, path, query)
         allowed = [m for m, p in ROUTES if p == path]
         if not allowed:
             return self._fail(404, "not_found")
@@ -137,21 +160,19 @@ class Handler(BaseHTTPRequestHandler):
                 405, error_body("method_not_allowed", request_id=self.request_id),
                 {"Allow": ", ".join(allowed)},
             )  # fmt: skip
-        if path.startswith("/v1/"):
-            cfg = self.srv.cfg
-            if self.srv.reloader and not auth.san_allowed(self.peer_cert, cfg.allowed_san):
-                return self._fail(403, "forbidden")
-            if not auth.bearer_ok(self.headers.get("Authorization", ""), self.srv.token):
-                return self._send(
-                    401, error_body("unauthorized", request_id=self.request_id),
-                    {"WWW-Authenticate": "Bearer"},
-                )  # fmt: skip
+        if path.startswith("/v1/") and (
+            denied := self._denied(self.srv.token, self.srv.cfg.allowed_san)
+        ):
+            return denied
         match ROUTES[self.command, path]:
             case "ground":
                 return self._ground()
             case "capabilities":
                 r = self.srv.retriever
-                return self._send(200, capabilities(self.srv.cfg, r.index_version, r.labels))
+                ingest = self.srv.store is not None
+                return self._send(
+                    200, capabilities(self.srv.cfg, r.index_version, r.labels, ingest)
+                )
             case _:
                 return self._send(200, {"status": "ok"})
 
@@ -159,6 +180,7 @@ class Handler(BaseHTTPRequestHandler):
         start = self.received
         self.request_id = uuid.uuid4().hex
         match = _TRACEPARENT.fullmatch(self.headers.get("traceparent", ""))
+        self.trace = match[1] if match else "-"
         try:
             status = self._route()
         except Exception as err:  # a bug must not drop the connection without a body
@@ -172,7 +194,7 @@ class Handler(BaseHTTPRequestHandler):
             status,
             round((time.monotonic() - start) * 1000),
             self.request_id,
-            match[1] if match else "-",
+            self.trace,
         )
 
     do_GET = do_POST = do_HEAD = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = _handle
@@ -185,7 +207,24 @@ class _Server(ThreadingHTTPServer):
     token: str
     retriever: Retriever  # replaced by one assignment, so a request reads one corpus
     reloader: auth.TlsReloader | None
-    slots: threading.BoundedSemaphore
+    slots: threading.BoundedSemaphore  # ground requests in flight
+    conns: (
+        threading.BoundedSemaphore
+    )  # open connections: a stalled peer holds one, not a thread pool
+    store: DocumentStore | None  # None: ingest is off
+    write_token: str | None
+
+    def process_request(self, request, client_address) -> None:
+        if not self.conns.acquire(blocking=False):  # shed at accept time, never block the loop
+            self.shutdown_request(request)
+            return
+        super().process_request(request, client_address)
+
+    def process_request_thread(self, request, client_address) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.conns.release()
 
     def get_request(self):
         conn, addr = self.socket.accept()
@@ -204,8 +243,13 @@ def make_server(
     retriever: Retriever,
     token: str,
     reloader: auth.TlsReloader | None = None,
+    store: DocumentStore | None = None,
+    write_token: str | None = None,
 ) -> ThreadingHTTPServer:
-    """Refuses to start without a gate, a token, and (over TLS) a client identity."""
+    """Refuses to start without a gate, a token, and (over TLS) a client identity.
+
+    Ingest is on only with a store and a write token, which must differ from the read token.
+    """
     if cfg.min_score is None:
         raise ValueError("provider.min_score is unset: measure it on the tune set")
     if not NAME.fullmatch(cfg.name):
@@ -223,7 +267,19 @@ def make_server(
         raise ValueError("without TLS the server may only listen on a loopback address")
     if reloader is not None and not cfg.allowed_san:
         raise ValueError("mutual TLS needs provider.allowed_san")
+    if (store is None) != (not write_token):
+        raise ValueError("provider ingest needs both a store and a write token")
+    if write_token and hmac.compare_digest(write_token.encode(), token.encode()):
+        raise ValueError("provider write token must differ from the read token")
+    if (
+        write_token
+        and reloader is not None
+        and (not cfg.write_allowed_san or set(cfg.write_allowed_san) & set(cfg.allowed_san))
+    ):
+        raise ValueError("provider.write_allowed_san is needed and must not overlap allowed_san")
     server = _Server((cfg.host, cfg.port), Handler)
     server.cfg, server.token, server.retriever, server.reloader = cfg, token, retriever, reloader
+    server.store, server.write_token = store, write_token or None
+    server.conns = threading.BoundedSemaphore(cfg.limits.max_connections)
     server.slots = threading.BoundedSemaphore(cfg.limits.max_concurrency)
     return server
