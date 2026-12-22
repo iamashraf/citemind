@@ -1,15 +1,15 @@
-Below is one anchor question and answer from a novel, and candidate pairs from other parts of the same novel. Each is labelled with the part it comes from. Use them to write questions that connect facts from different parts.
+Below is one anchor question and answer from a set of company documents, and candidate pairs from other documents in the same set. Each is labelled with the document it comes from. Use them to write questions that connect facts from different documents.
 
 Two kinds of question:
 
-1. converging_clues: the anchor and at least one candidate give different facts about the same person, place or object. Write a question that describes it only through those combined facts. The answer starts with the full name, then one or two confirming facts.
-2. parallel_property: the anchor and at least one candidate show different people, places or objects with the same specific property, role or experience. Write a question asking which ones share it. The answer lists all of them with one confirming sentence each. The property must be specific enough to give a short list. "Are characters" is too broad.
+1. converging_clues: the anchor and at least one candidate give different facts about the same product, account, fee or service. Write a question that describes it only through those combined facts. The answer starts with the exact name, then one or two confirming facts.
+2. parallel_property: the anchor and at least one candidate show different products, accounts, fees or services with the same specific property, rule or condition. Write a question asking which ones share it. The answer lists all of them with one confirming sentence each. The property must be specific enough to give a short list. "Are products" is too broad.
 
 Rules:
 - Never name the target in a converging_clues question, or any listed entity in a parallel_property question.
-- Use only facts in the pairs. Combine facts from at least two different parts.
-- Use full names, never pronouns. Never mention "the passage", "the text", "the chapter", "the narrator" or the part labels.
-- "source_chunks" lists the labels of the parts you used. It must include the anchor's.
+- Use only facts in the pairs. Combine facts from at least two different documents. Keep every number exactly as written, with its unit.
+- Use exact names, never "it" or "this account". Never mention "the passage", "the document", "the text", "the page", "the section" or the document labels.
+- "source_chunks" lists the labels of the documents you used. It must include the anchor's.
 - If nothing connects, return an empty list.
 
 Return JSON only, in this shape:

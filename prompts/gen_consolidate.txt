@@ -1,23 +1,23 @@
-Below are numbered question and answer pairs about one stretch of a novel. Write merged pairs that need two different facts to answer.
+Below are numbered question and answer pairs about one stretch of a company document. Write merged pairs that need two different facts to answer.
 
-A merge needs a bridge: one person, place or thing that two pairs with different answers both tell a fact about. The merged question points at the bridge through the first fact, without naming it, and asks for the second fact.
+A merge needs a bridge: one product, account, fee or service that two pairs with different answers both tell a fact about. The merged question points at the bridge through the first fact, without naming it, and asks for the second fact.
 
 Good merge:
-1. Q: Who gave Hale the key? A: Mrs. Orme gave Hale the key.
-2. Q: Where was Mrs. Orme born? A: Mrs. Orme was born in Leeds.
-{"bridge": "Mrs. Orme", "from": [1, 2], "question": "Where was the woman who gave Hale the key born?", "answer": "Mrs. Orme, who gave Hale the key, was born in Leeds."}
+1. Q: Which account has a 4 pound monthly fee? A: The Orbit Saver account has a 4 pound monthly fee.
+2. Q: What is the minimum opening age for the Orbit Saver account? A: The minimum opening age for the Orbit Saver account is 16.
+{"bridge": "Orbit Saver account", "from": [1, 2], "question": "What is the minimum opening age for the account with a 4 pound monthly fee?", "answer": "The Orbit Saver account, which has a 4 pound monthly fee, can be opened from age 16."}
 
 Never write these:
-- Two questions joined by "and": "Who gave Hale the key, and what did Hale eat for supper?" A merged question asks one thing and has one question word.
+- Two questions joined by "and": "What is the monthly fee of the Orbit Saver account, and what is the Vela card replacement fee?" A merged question asks one thing and has one question word.
 - A merge of two pairs that have the same answer. They are one fact asked twice, not two facts.
 
 Rules:
 - Find the bridge first and write it in "bridge". Then write in "from" the numbers of the two or three pairs you combine. Then write the question and the answer.
-- The merged answer uses only what the pairs it combines say. Do not add or infer a relationship, an age, a job or any other fact. If you are not sure, leave the merge out.
+- The merged answer uses only what the pairs it combines say. Do not add or infer a rule, a number, an edition or any other fact. If you are not sure, leave the merge out.
 - A few good merges are better than many weak ones. Return an empty list if nothing bridges.
-- A merged pair is read alone. Name every person other than the bridge in full. No pronoun without a name behind it. Never mention "the passage", "the text", "the chapter" or "the narrator".
+- A merged pair is read alone. Name every product, account or fee other than the bridge in full. No "it" or "this account" without a name behind it. Never mention "the passage", "the document", "the text", "the page" or "the section".
 - The answer is one sentence that names the bridge.
-- Hale, Mrs. Orme and the key are only an illustration. Never write about them.
+- The Orbit Saver account and its fee are only an illustration. Never write about them.
 
 Return JSON only, in this shape:
 {"merged_pairs": [{"bridge": "...", "from": [1, 2], "question": "...", "answer": "..."}]}

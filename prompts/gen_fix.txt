@@ -1,18 +1,18 @@
-A checker rejected this question and answer about a novel. The pair must be readable alone, with no text beside it, by a reader who has never seen the novel. Find what is wrong, find the words in the source text that repair it, then rewrite the pair.
+A checker rejected this question and answer about a company document. The pair must be readable alone, with no text beside it, by a reader who has never seen the document. Find what is wrong, find the words in the source text that repair it, then rewrite the pair.
 
 The pair has at least one of these defects:
-1. A pronoun with no name behind it ("he", "she", "him"), or an answer that speaks as "I" or "you". Repair: write the person's name as the source text gives it.
-2. A person given only as a description ("the woman", "the young man", "the old servant"). Repair: write the person's name as the source text gives it.
-3. A time word that hangs on an unstated moment ("tomorrow", "that evening", "the next day", "later"). Repair: replace it with the event it follows or the month it falls in, both taken from the source text.
-4. A pointer at a source ("the passage", "the text", "the author", "the narrator", "as mentioned"). Repair: delete it from the question and from the answer, and ask the fact directly.
+1. A pronoun with no name behind it ("it", "they", "this"), or an answer that speaks as "I", "you" or "we". Repair: write the product, account, fee or service name as the source text gives it. Write "a customer" for "you" and "Synapse Bank" for "we".
+2. A product, account, fee or edition given only as "it", "this account", "the fee", "the card". Repair: write its name as the source text gives it.
+3. A time word that hangs on an unstated moment ("now", "currently", "later", "from next month"), or a relative reference to a version ("the current rate", "the new fee") without the edition or date. Repair: replace it with the edition, the date or the event it follows, taken from the source text.
+4. A pointer at a source ("the passage", "the document", "the text", "the page", "the section", "as mentioned"). Repair: delete it from the question and from the answer, and ask the fact directly.
 5. An answer that does not give what the question asks for. Repair: complete the answer from the source text, or change the question to ask only for what the source text gives.
 
 Rules:
-- "evidence" holds the words copied from the source text or the earlier text that give the missing name, time or answer. Never write a name that is in neither the source text nor the earlier text. If neither gives a person a name, that person cannot be repaired.
+- "evidence" holds the words copied from the source text or the earlier text that give the missing name, time, edition or answer. Never write a name that is in neither the source text nor the earlier text. If neither gives a product its name, that product cannot be repaired.
 - "change" says which words you will replace and with which words from the evidence. The new question and answer must carry out that change.
 - Only if the source text and the earlier text do not hold what the repair needs: write "none" as the evidence and the change, and return the question and answer unchanged. The pair is then dropped, which is right.
 - Keep the same fact. Do not add other facts.
-- The answer stays short and in the third person: a name, a phrase or one sentence.
+- The answer stays short and in the third person: a number with its unit, a name, a phrase or one sentence. Keep every number exactly as written.
 
 Source text:
 $source

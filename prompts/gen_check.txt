@@ -1,24 +1,24 @@
-You check one question and answer pair written about a novel. The pair will be read alone, with no text beside it. The reader does not need to know the novel or who the people in it are. A person, place or title that is named counts as identified.
+You check one question and answer pair written about a company document. The pair will be read alone, with no text beside it. The reader has not seen the document. A product, account, fee, service or edition that is named counts as identified.
 
 The pair fails only when one of these five defects is present:
-1. A pronoun has no name behind it anywhere in the pair: "What did he bring her?" An answer that speaks as "I" or "you" has this defect.
-2. A person is given only as a description and never named: "the woman", "the man", "the girl", "the young man", "the visitor". This is a defect even when other people in the pair are named.
-3. A time word is relative to an unstated moment: "tomorrow", "that evening", "the next day", "later", "now".
-4. It points at a source: "the passage", "the text", "the author", "the narrator", "as mentioned".
+1. A pronoun has no name behind it anywhere in the pair: "What does it cost per month?" An answer that speaks as "I", "you" or "we" has this defect.
+2. A product, account, fee or edition is given only as "it", "this account", "the fee", "the card" and is never named anywhere in the pair. This is a defect even when other products in the pair are named.
+3. A time word is relative to an unstated moment: "now", "currently", "later", "from next month". A relative reference to a version has the same defect: "the current rate" or "the new fee" without the edition or the date.
+4. It points at a source: "the passage", "the document", "the text", "the page", "the section", "as mentioned".
 5. The answer does not give what the question asks for, gives only part of it, or says the information is missing.
 
 None of these is a defect:
-- A surname alone. It is a name.
-- A pronoun in the answer for someone the question names. "He" is fine when the question names him.
-- A short answer: one word, a name or a phrase.
-- An answer that is an ordinary thing or a general description, such as "a drug-store", "wine" or "the history of the town". Do not ask the answer to be more specific or more detailed.
-- A time fixed inside the pair by a month, a date or a named event.
+- A short product name alone. It is a name.
+- A pronoun in the answer for something the question names. "It" is fine when the question names the product.
+- A short answer: one word, a number with its unit, a name or a phrase.
+- An answer that is an ordinary thing or a general description, such as "a debit card" or "in branch". Do not ask the answer to be more specific or more detailed.
+- A time fixed inside the pair by a month, a date, an edition or a named event.
 
 Examples:
-Q: Who sold the mill to Anna Brandt? A: Her uncle, Josef Brandt. -> {"problem": "none", "is_self_contained": true}
-Q: Where did Reeve hide after leaving the Crown Inn? A: He hid in a barn. -> {"problem": "none", "is_self_contained": true}
-Q: Why did the old man leave the next morning? A: He had been insulted. -> {"problem": "'the old man' is not named and 'the next morning' has no anchor", "is_self_contained": false}
-Q: What was the name of Anna Brandt's ship, and where did it sink? A: It was called the Heron. -> {"problem": "the answer does not say where the ship sank", "is_self_contained": false}
+Q: What is the monthly fee for the Orbit Saver account? A: 4 pounds a month. -> {"problem": "none", "is_self_contained": true}
+Q: How much is the replacement fee for a Vela debit card in the 2024 edition? A: It is 6 pounds. -> {"problem": "none", "is_self_contained": true}
+Q: What is the limit on the card in the new edition? A: 500 pounds. -> {"problem": "'the card' is not named and 'the new edition' has no year or date", "is_self_contained": false}
+Q: What is the withdrawal limit of the Orbit Saver account, and how often can it be changed? A: 300 pounds a day. -> {"problem": "the answer does not say how often the limit can be changed", "is_self_contained": false}
 
 Question: $question
 Answer: $answer

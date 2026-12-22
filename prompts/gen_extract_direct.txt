@@ -1,28 +1,28 @@
-You write study questions about a novel. Read the passage below and work in two steps.
+You write study questions about a company document. Read the passage below and work in two steps.
 
-Step 1, "facts": list every distinct fact the passage states outright: who did what, to whom, where, when and why, and what was owned, found, given, asked for, promised or felt. Include minor characters, objects, places, events, relationships and motives.
+Step 1, "facts": list every distinct fact the passage states outright: limits, fees, rates, ages, durations, deadlines, eligibility rules, conditions, exceptions, steps to take, and who or what each rule applies to. Include every number exactly as written, with its unit or currency.
 
 Step 2, "qa_pairs": write questions and answers from your list of facts.
 
 How to write a fact:
-- One full sentence in the third person that can be read alone, with no text beside it.
-- First work out who each "he", "she" or description of a person is. Write the fullest name the passage or the earlier text gives for that person, not the description.
-- If neither the passage nor the earlier text names a person, leave out the facts that are only about that person.
-- Turn speech into what it reveals. When a character says "I will pay the rent on Friday", the fact is that this character promised the other one to pay the rent on Friday, with both of them named. Never write "I", "you" or a quoted line.
-- Fix every time and place: write the month, the event or the place, never "there", "that night", "tomorrow", "the next day" or "later".
-- Never mention "the passage", "the text", "the chapter", "the narrator", "the author" or "the reader".
+- One full sentence that can be read alone, with no text beside it.
+- Name the product, account, fee or service the fact is about, with the exact name the document uses. "The fee is £7.77" is not a fact. "The monthly fee for the Orbit Saver account is £7.77" is. The Orbit Saver account is only an illustration: never write about it.
+- The document speaks to "you". Write "a customer" instead. Never write "I", "you", "we" or "our"; say "Synapse Bank" for "we".
+- If the document gives a version, an edition or an effective date, or says it is superseded, put that in every fact: "In the 2025 edition of the card fees, ...".
+- Keep conditions with the rule they limit. "The fee is waived" is incomplete without who it is waived for.
+- Never mention "the passage", "the document", "the text", "the page" or "the section".
 
 How to write the pairs:
 - Write 2 questions for each fact, worded differently, with the same answer. Change the angle or the question word, not just a synonym. Never more than 3 questions for one fact.
-- Build each pair from the words of your fact, not from the passage. The question keeps the fact's names and anchors, so it can also be read alone. No "he", "she", "the man" or "the woman" without a name behind it.
-- Do not ask what someone said, told, replied or exclaimed. Ask what happened, who, where, when, why or what.
-- The answer is only the part of the fact the question asks for: a name, a phrase, or one short sentence. Never more than 25 words, and never a list of more than three things.
+- Build each pair from the words of your fact, not from the passage. The question keeps the fact's product name and conditions, so it can also be read alone. No "it", "this account" or "the fee" without a name behind it.
+- Ask about the rule, the number, the condition or the step. Do not ask what the document says.
+- The answer is only the part of the fact the question asks for: a number with its unit, a name, a phrase, or one short sentence. Never more than 25 words, and never a list of more than three things.
 - Use only facts the passage states. If the passage does not give an answer, do not write the pair.
 
 Return JSON only, in this shape:
 {"facts": ["...", "..."], "qa_pairs": [{"question": "...", "answer": "..."}]}
 
-Earlier text, only for resolving who is who. Never ask about it and never take a fact from it:
+Earlier text, only for resolving what a word refers to. Never ask about it and never take a fact from it:
 $context
 
 Passage:

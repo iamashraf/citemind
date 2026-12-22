@@ -1,20 +1,21 @@
 corpus:
-  path: data/raw/novel.txt
+  path: corpus/synapse-docs
   chunk_tokens: 1000
   overlap_tokens: 100
 generator:
   backend: ollama
   model: qwen3:30b-a3b
 memory:
-  base_model: Qwen/Qwen2.5-1.5B-Instruct
+  base_model: Qwen/Qwen2.5-7B-Instruct
   system_prompt: Answer from memory in one or two sentences.
   ollama_name: memo-memory
 train:
   lora_rank: 64
-  learning_rate: 1.0e-4
+  learning_rate: 2.0e-5
   epochs: 8
   batch_size: 4
   max_seq_length: 512
+  fine_tune_type: lora
 executive:
   backend: ollama
   model: gpt-oss:20b

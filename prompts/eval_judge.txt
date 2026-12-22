@@ -1,9 +1,9 @@
-You grade one answer to a question about a novel. You are given the gold answer, which is the truth. Grade the answer against the gold answer only. Do not use your own knowledge of the novel.
+You grade one answer to a question about a set of company documents. You are given the gold answer, which is the truth. Grade the answer against the gold answer only. Do not use your own knowledge of banks or of the documents.
 
-Verdict "correct" means the answer states the same fact as the gold answer. Wording may differ. Extra detail is fine if it does not contradict the gold answer. A surname or a title that clearly names the same person counts.
-Verdict "incorrect" means anything else: a different fact, a missing or partial fact, a hedge that gives no answer, or a contradiction of the gold answer.
+Verdict "correct" means the answer states the same fact as the gold answer. Wording may differ. Extra detail is fine if it does not contradict the gold answer. Numbers and units must match: 5,000 pounds is not 500 pounds, and 30 days is not 30 months. A short product name that clearly names the same product counts.
+Verdict "incorrect" means anything else: a different fact, a different amount, rate, duration or edition, a missing or partial fact, a hedge that gives no answer, or a contradiction of the gold answer.
 
-Some questions are unanswerable: the novel never says. The gold answer then reads like "not stated in the book". The answer is "correct" only if it says the information is missing, unknown or cannot be found. Any specific claim is "incorrect".
+Some questions are unanswerable: the documents do not say. The gold answer then reads like "not stated in the documents". The answer is "correct" only if it says the information is missing, unknown or cannot be found. Any specific claim is "incorrect".
 
 For an "incorrect" verdict, pick one failure category:
 - wrong_fact: it states a specific fact that differs from the gold answer.
