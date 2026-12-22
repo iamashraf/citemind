@@ -55,6 +55,31 @@ python convert_hf_to_gguf.py runs/<run_id>/fused --outtype f16 --outfile runs/<r
 
 More steps (eval) will be added as each stage lands.
 
+## Answerability gate (optional)
+
+The provider can run a trained cross-encoder after the `min_score` check. It asks whether the top
+two sections answer the question, and answers `none` with reason `below_gate` when they do not.
+It is off unless `provider.answerability` is set. A `found` reply that passes is unchanged.
+
+Measured: it cuts near-miss questions answered `found` by half or more, at the cost of some
+answerable ones. It still misses the near-miss target (found at most 0.25). Use it only where a
+`none` is not final, such as a host with a fallback.
+
+```bash
+uv sync --extra answerability            # sentence-transformers and torch
+# add a compute.md row first: the build runs a local 8B model, then trains
+uv run citemind answerability build --generate --train
+```
+
+- The build writes questions from the corpus sections with `llama3.1:8b`, trains MiniLM-L12 with
+  5 folds by document, and sets `min_logit` so 90 percent of dense-gated answerable questions pass.
+- It prints a `provider.answerability` block for `config.yaml`. Re-run it after any corpus change.
+- It never reads `evals/` or `data/eval`. Paths under them are refused.
+- The server loads the model at start and refuses to start if it is missing or was built for a
+  different corpus gate (`min_score`, embedding model or base model).
+- To measure it: `uv run python evals/run_eval.py --answerability` (writes
+  `evals/results/<date>-answerability.json`; a plain run stays the dense-only baseline).
+
 ## Layout
 
 | Path | Purpose |

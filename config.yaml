@@ -46,6 +46,11 @@ provider:
   embed_keep_alive: 30m
   # vectors survive a restart here, so only changed spans are re-embedded (no document text inside)
   vector_cache_dir: data/provider/cache
+  # Optional answerability gate (off when absent). Paste the block `citemind answerability build` prints.
+  # answerability:
+  #   model_dir: data/provider/answerability
+  #   min_logit: -2.4121   # raw logit; from the build, not a guess
+  #   calibrated_base: cross-encoder/ms-marco-MiniLM-L-12-v2
   # Ingest (PUT/DELETE/GET /v1/documents) is off unless write_token_file is set. The write token
   # must differ from the read token. With tls, write_allowed_san must not overlap allowed_san.
   # write_token_file: data/provider/write-token

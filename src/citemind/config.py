@@ -84,6 +84,13 @@ class Tls:
 
 
 @dataclass
+class Answerability:
+    model_dir: str  # a cross-encoder written by `citemind answerability build`
+    min_logit: float  # raw logit: the best of the top two spans must reach it
+    calibrated_base: str  # the base model the build trained from; the build manifest must agree
+
+
+@dataclass
 class Provider:
     name: str  # also the evidence id namespace
     host: str
@@ -101,6 +108,7 @@ class Provider:
     calibrated_model: str | None = None  # the embedding model min_score was measured with
     embed_keep_alive: str = "30m"  # with units: Ollama reads a bare number as seconds
     vector_cache_dir: str | None = None  # read-only mode only: the ingest store keeps its own cache
+    answerability: Answerability | None = None  # unset: no second gate
 
     def check_model(self, embedding_model: str | None) -> None:
         # shortcut: None skips the check for library callers; the CLI always passes the model
@@ -140,4 +148,10 @@ def _provider(raw: dict) -> Provider:
     raw = dict(raw)
     tls = raw.pop("tls", None)
     limits = raw.pop("limits", None) or {}
-    return Provider(**raw, tls=Tls(**tls) if tls else None, limits=Limits(**limits))
+    gate = raw.pop("answerability", None)
+    return Provider(
+        **raw,
+        tls=Tls(**tls) if tls else None,
+        limits=Limits(**limits),
+        answerability=Answerability(**gate) if gate else None,
+    )

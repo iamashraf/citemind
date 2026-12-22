@@ -10,6 +10,7 @@ from citemind import ask as ask_mod
 from citemind import corpus, models, rag
 from citemind import serve as serve_mod
 from citemind import train as train_mod
+from citemind.cli_answerability import app as answerability_app
 from citemind.cli_provider import provider as provider_cmd
 from citemind.config import DEFAULT_PATH, load_config
 from citemind.generate import generator, records, run
@@ -26,6 +27,7 @@ app = typer.Typer(
 
 app.command("provider")(provider_cmd)
 app.command("calibrate")(calibrate_cmd)
+app.add_typer(answerability_app, name="answerability")
 
 Pick = Annotated[str | None, typer.Option(help="Ollama model name to save.")]
 

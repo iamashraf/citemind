@@ -10,6 +10,7 @@ import typer
 
 from citemind.config import DEFAULT_PATH, load_config
 from citemind.llm import Embedder, OllamaClient
+from citemind.provider.answerability import load_gate
 from citemind.provider.server import auth, http
 from citemind.provider.server.retriever import SnapshotRetriever
 from citemind.provider.snapshot import build_snapshot
@@ -71,6 +72,7 @@ def provider(
             store,
             write_token,
             cfg.rag.embedding_model,
+            load_gate(p),
         )
     except (ValueError, OSError, httpx.HTTPError) as err:
         if store:
@@ -87,7 +89,9 @@ def provider(
         store.on_change = swap
     where = f"{p.host}:{server.server_port}"
     ingest = "ingest on" if store else "read only"
-    typer.echo(f"Serving {p.name} on {where}, {ingest} (index {retriever.index_version[:12]})")
+    gate = ", answerability gate on" if p.answerability else ""
+    index = retriever.index_version[:12]
+    typer.echo(f"Serving {p.name} on {where}, {ingest}{gate} (index {index})")
     if skipped := retriever.snapshot.skipped:
         typer.echo(f"Skipped {len(skipped)} documents (ids and reasons in the log)", err=True)
     try:

@@ -18,7 +18,8 @@ def ollama():
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             bodies.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-            data = json.dumps({"embeddings": [[1.0, 0.0]]}).encode()
+            reply = {"embeddings": [[1.0, 0.0]], "message": {"content": "{}"}}
+            data = json.dumps(reply).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
@@ -65,3 +66,12 @@ def test_warm_up_never_raises_when_ollama_is_down():
 def test_the_shipped_config_has_a_unit_keep_alive_and_the_span_cap():
     p = load_config().provider
     assert p.embed_keep_alive == "30m" and p.limits.max_total_spans == 20_000
+
+
+def test_the_chat_request_carries_keep_alive_and_unload_sends_zero(ollama):
+    url, bodies = ollama
+    client = OllamaClient("g", base_url=url, keep_alive="10m")
+    client.chat([{"role": "user", "content": "hi"}])
+    client.unload()
+    assert bodies[0]["keep_alive"] == "10m"
+    assert bodies[1] == {"model": "g", "messages": [], "keep_alive": "0s"}

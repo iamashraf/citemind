@@ -1,5 +1,7 @@
 """Helpers the store tests share."""
 
+import threading
+
 import pytest
 
 from citemind.provider.ingest_record import Rejected
@@ -26,3 +28,19 @@ def rejected(call) -> tuple[int, str, str | None]:
     with pytest.raises(Rejected) as err:
         call()
     return err.value.status, err.value.error, err.value.field
+
+
+class FakeScorer:
+    """A Scorer by rule: records its calls, and can stall or fail."""
+
+    def __init__(self, logits=(5.0, 5.0), delay=0.0, error=None):
+        self.logits, self.delay, self.error = list(logits), delay, error
+        self.calls: list[tuple[str, list[str]]] = []
+
+    def score(self, question, texts):
+        self.calls.append((question, texts))
+        if self.delay:
+            threading.Event().wait(self.delay)
+        if self.error:
+            raise self.error
+        return self.logits[: len(texts)]

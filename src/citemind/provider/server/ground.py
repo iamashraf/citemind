@@ -32,6 +32,9 @@ class Hit:
     score: float
 
 
+GATE_SPANS = 2  # the answerability gate scores the top two hits: that is what min_logit measured
+
+
 class DeadlineExceeded(Exception):
     """The retriever ran out of time: the reply is none with reason deadline."""
 
@@ -51,6 +54,14 @@ class Retriever(Protocol):
         """At most k hits, best first. Hidden and superseded spans are never returned.
 
         Raises DeadlineExceeded when slower than timeout seconds."""
+        ...
+
+
+class Gate(Protocol):
+    """An optional second stage: is the question answerable from the top hits?"""
+
+    def passes(self, question: str, hits: list[Hit], timeout: float) -> bool:
+        """Raises DeadlineExceeded when slower than timeout seconds. Any other error means 503."""
         ...
 
 
@@ -92,13 +103,15 @@ def _ground(
     cfg: Provider,
     deadline_at: float,
     clock: Callable[[], float] = time.monotonic,
+    gate: Gate | None = None,
 ) -> dict:
     """deadline_at is on clock: the moment the host's time is spent, queue and body read included.
 
     A none reply carries one reason: refused (an input rail stopped the query), deadline,
-    not_in_corpus, below_gate or item_too_long. The host treats refused as a plain decline.
+    not_in_corpus, below_gate (the score gate or the answerability gate) or item_too_long.
+    The host treats refused as a plain decline.
 
-    Raises when the retriever fails: the caller turns that into a 503, never a decline.
+    Raises when the retriever or the gate fails: the caller turns that into a 503, never a decline.
     """
     if rule := rails.check(request.query):  # a refusal is an answer, never an error
         log.info("refused rule=%s", rule)  # the rule name only, never the query
@@ -109,7 +122,8 @@ def _ground(
     if remaining <= 0:
         return _none(retriever, cfg, "deadline")
     try:
-        hits = retriever.search(request.query, request.labels, request.max_items, remaining)
+        k = max(request.max_items, GATE_SPANS) if gate else request.max_items
+        hits = retriever.search(request.query, request.labels, k, remaining)
     except DeadlineExceeded:
         return _none(retriever, cfg, "deadline")
     if clock() >= deadline_at:  # a late answer is no answer (S9)
@@ -121,10 +135,19 @@ def _ground(
     kept = [h for h in hits if h.score >= cfg.min_score]
     if not kept:
         return _none(retriever, cfg, "below_gate")
+    if gate:  # scored outside any retriever state; a scorer error propagates and becomes a 503
+        try:
+            answerable = gate.passes(request.query, hits[:GATE_SPANS], deadline_at - clock())
+        except DeadlineExceeded:
+            return _none(retriever, cfg, "deadline")
+        if clock() >= deadline_at:
+            return _none(retriever, cfg, "deadline")
+        if not answerable:
+            return _none(retriever, cfg, "below_gate")
     evidence: list[dict] = []
     seen: set[str] = set()
     notes: list[str] = []
-    for hit in kept:
+    for hit in kept[: request.max_items]:
         if not ID_PATTERN.match(hit.id) or not hit.id.startswith(f"{cfg.name}:"):
             raise ValueError("retriever returned a bad evidence id")
         item = _evidence(hit)
@@ -150,9 +173,10 @@ def ground(
     cfg: Provider,
     deadline_at: float,
     clock: Callable[[], float] = time.monotonic,
+    gate: Gate | None = None,
 ) -> dict:
     """Answer one request and log its outcome for shadow comparison: ids, never the query."""
-    reply = _ground(retriever, request, cfg, deadline_at, clock)
+    reply = _ground(retriever, request, cfg, deadline_at, clock, gate)
     log.info(
         "ground status=%s reason=%s low=%s ids=%s",
         reply["status"],

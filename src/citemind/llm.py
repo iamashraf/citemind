@@ -55,12 +55,19 @@ class OllamaClient:
         }
         if json_mode:
             body["format"] = "json"
+        if self.keep_alive:
+            body["keep_alive"] = self.keep_alive
         resp = self._http.post("/api/chat", json=body)
         resp.raise_for_status()
         data = resp.json()
         if data.get("done_reason") == "length":  # raised before CachedClient stores it
             raise ValueError("reply hit the length cap")
         return data["message"]["content"]
+
+    def unload(self) -> None:
+        """Free the model's memory now (Ollama: an empty chat with keep_alive 0s)."""
+        body = {"model": self.model, "messages": [], "keep_alive": "0s"}
+        self._http.post("/api/chat", json=body).raise_for_status()
 
     def embed(self, texts: list[str], timeout: float | None = None) -> list[list[float]]:
         body: dict[str, Any] = {"model": self.model, "input": texts}

@@ -16,6 +16,9 @@ dependencies = [
 [project.scripts]
 citemind = "citemind.cli:app"
 
+[project.optional-dependencies]
+answerability = ["sentence-transformers>=5,<6"]  # the optional answerability gate and its build
+
 [dependency-groups]
 dev = ["pytest", "ruff"]
 

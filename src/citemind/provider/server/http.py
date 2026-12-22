@@ -3,7 +3,6 @@
 Standard library only. No response or log line holds a question, a document or exception text.
 """
 
-import hmac
 import json
 import logging
 import re
@@ -15,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import cast
 
 from citemind.config import Provider
-from citemind.provider.server import auth, documents
+from citemind.provider.server import auth, documents, startup
 from citemind.provider.server.contract import (
     PRE_ROUTE_ERRORS,
     RETRY_AFTER,
@@ -25,14 +24,12 @@ from citemind.provider.server.contract import (
     error_body,
     validate,
 )
-from citemind.provider.server.ground import Retriever, ground
+from citemind.provider.server.ground import Gate, Retriever, ground
 from citemind.provider.server.guard import Connections, FirstReadGuard
 from citemind.provider.store import DocumentStore
 
 log = logging.getLogger("citemind.provider")
-LOOPBACK = ("127.0.0.1", "::1", "localhost")
 _TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}")
-NAME = re.compile(r"[a-z][a-z0-9_-]{0,19}")  # keeps "name:id@date#sN" under Synapse's 200 chars
 ROUTES = {
     ("POST", "/v1/ground"): "ground",
     ("GET", "/v1/capabilities"): "capabilities",
@@ -133,7 +130,8 @@ class Handler(FirstReadGuard, BaseHTTPRequestHandler):
         try:
             # deadline_ms is the time left when the host sent it: queue and body read count
             deadline_at = self.received + request.deadline_ms / 1000
-            reply = ground(self.srv.retriever, request, self.srv.cfg, deadline_at)
+            srv = self.srv
+            reply = ground(srv.retriever, request, srv.cfg, deadline_at, gate=srv.gate)
             return self._send(200, {**reply, "request_id": self.request_id})
         except Exception as err:  # embedder down, bad retriever, any bug: one fixed body
             log.error("ground failed: %s", type(err).__name__)
@@ -223,6 +221,7 @@ class _Server(ThreadingHTTPServer):
     conns: Connections  # open connections: a stalled peer holds one, not a thread pool
     store: DocumentStore | None  # None: ingest is off
     write_token: str | None
+    gate: Gate | None  # None: the answerability gate is off
 
     def process_request(self, request, client_address) -> None:
         peer = client_address[0]
@@ -261,39 +260,13 @@ def make_server(
     store: DocumentStore | None = None,
     write_token: str | None = None,
     embedding_model: str | None = None,
+    gate: Gate | None = None,
 ) -> ThreadingHTTPServer:
     """Refuses to start without a gate for this model, a token, a TLS identity or a write token."""
-    if cfg.min_score is None:
-        raise ValueError("provider.min_score is unset: measure it on the tune set")
-    cfg.check_model(embedding_model)
-    if not NAME.fullmatch(cfg.name):
-        raise ValueError("provider.name must match [a-z][a-z0-9_-]{0,19}")
-    lim = cfg.limits
-    if min(vars(lim).values()) < 1 or lim.max_item_chars > 50_000 or lim.max_query_chars > 300:
-        raise ValueError("provider.limits is out of range")  # Synapse refuses what exceeds these
-    if cfg.low_confidence_score is not None and cfg.low_confidence_score < cfg.min_score:
-        raise ValueError("provider.low_confidence_score is below min_score")
-    if not token:
-        raise ValueError("a bearer token is required")
-    if (cfg.tls is None) != (reloader is None):
-        raise ValueError("provider.tls and the reloader go together")
-    if reloader is None and cfg.host not in LOOPBACK:
-        raise ValueError("without TLS the server may only listen on a loopback address")
-    if reloader is not None and not cfg.allowed_san:
-        raise ValueError("mutual TLS needs provider.allowed_san")
-    if (store is None) != (not write_token):
-        raise ValueError("provider ingest needs both a store and a write token")
-    if write_token and hmac.compare_digest(write_token.encode(), token.encode()):
-        raise ValueError("provider write token must differ from the read token")
-    if (
-        write_token
-        and reloader is not None
-        and (not cfg.write_allowed_san or set(cfg.write_allowed_san) & set(cfg.allowed_san))
-    ):
-        raise ValueError("provider.write_allowed_san is needed and must not overlap allowed_san")
+    startup.check(cfg, token, reloader, store, write_token, embedding_model, gate)
     server = _Server((cfg.host, cfg.port), Handler)
     server.cfg, server.token, server.retriever, server.reloader = cfg, token, retriever, reloader
-    server.store, server.write_token = store, write_token or None
+    server.store, server.write_token, server.gate = store, write_token or None, gate
     server.conns = Connections(cfg.limits.max_connections)
     server.slots = threading.BoundedSemaphore(cfg.limits.max_concurrency)
     return server

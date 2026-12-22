@@ -3,6 +3,7 @@
   uv run python evals/run_eval.py            nomic-embed-text through Ollama (embeddings only)
   uv run python evals/run_eval.py --fake     deterministic fake embedder, for CI
   uv run python evals/run_eval.py --serve    start the provider and wait, for promptfoo
+  uv run python evals/run_eval.py --answerability   also load provider.answerability (needs Ollama)
 
 Reads the thresholds from config.yaml and changes none. Writes evals/results/<date>.json.
 
@@ -29,6 +30,7 @@ from fake_embedder import FakeEmbedder
 
 from citemind.config import DEFAULT_PATH, load_config
 from citemind.llm import OllamaClient
+from citemind.provider.answerability import load_gate
 from citemind.provider.server import http
 from citemind.provider.server.retriever import SnapshotRetriever
 from citemind.provider.snapshot import build_snapshot
@@ -46,17 +48,21 @@ def span_key(evidence_id: str) -> str:
     return f"{doc}#s{n}"
 
 
-def start(fake: bool, port: int = 0, corpus: Path | None = None):
-    """The provider on loopback; returns (server, config)."""
+def start(fake: bool, port: int = 0, corpus: Path | None = None, answerability: bool = False):
+    """The provider on loopback; returns (server, config).
+
+    The answerability gate is off unless asked for, so a plain run stays the dense-only baseline.
+    """
     cfg = load_config(DEFAULT_PATH)
     p = replace(cfg.provider, port=port)
+    if not answerability:
+        p = replace(p, answerability=None)
     embedder = FakeEmbedder() if fake else OllamaClient(cfg.rag.embedding_model)
     if fake:
         p = replace(p, min_score=FAKE_GATES[0], low_confidence_score=FAKE_GATES[1])
     snapshot = build_snapshot(corpus or Path(cfg.corpus.path), embedder)
-    server = http.make_server(
-        p, SnapshotRetriever(snapshot, embedder, p.name), TOKEN, None, None, None
-    )
+    retriever = SnapshotRetriever(snapshot, embedder, p.name)
+    server = http.make_server(p, retriever, TOKEN, gate=load_gate(p))
     threading.Thread(target=lambda: server.serve_forever(0.05), daemon=True).start()
     return server, p
 
@@ -154,9 +160,12 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--fake", action="store_true", help="fake embedder, no Ollama")
     ap.add_argument("--serve", type=int, nargs="?", const=8443, metavar="PORT")
+    ap.add_argument("--answerability", action="store_true", help="load the configured gate")
     ap.add_argument("--data", type=Path, default=HERE / "data" / "questions.jsonl")
     args = ap.parse_args()
-    server, p = start(args.fake, args.serve or 0)
+    if args.answerability and (args.fake or not load_config(DEFAULT_PATH).provider.answerability):
+        ap.error("--answerability needs provider.answerability in config.yaml and no --fake")
+    server, p = start(args.fake, args.serve or 0, answerability=args.answerability)
     if args.serve:
         print(f"serving on http://127.0.0.1:{server.server_port} token={TOKEN} (ctrl-c to stop)")
         threading.Event().wait()
@@ -170,10 +179,12 @@ def main() -> None:
     result = {
         "date": date.today().isoformat(), "embedder": "fake" if args.fake else "nomic-embed-text",
         "min_score": p.min_score, "low_confidence_score": p.low_confidence_score,
+        "min_logit": p.answerability.min_logit if p.answerability else None,
         "note": "tune rows are in-sample; only the paraphrase rows are out-of-sample",
         "groups": groups, "questions": scored,
     }  # fmt: skip
-    out = HERE / "results" / f"{result['date']}{'-fake' if args.fake else ''}.json"
+    tag = "-fake" if args.fake else "-answerability" if args.answerability else ""
+    out = HERE / "results" / f"{result['date']}{tag}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(result, indent=1))
     print(
@@ -181,6 +192,7 @@ def main() -> None:
         "near_miss and out_of_scope: FAIL = confid, found includes low_confidence"
     )
     gates = f"min_score={p.min_score} low_confidence_score={p.low_confidence_score}"
+    gates += f" min_logit={result['min_logit']}"
     print(table(groups), f"\n{negatives_line(scored)}\n{gates}")
     print(f"wrote {out}")
 
