@@ -41,7 +41,9 @@ def test_embed_text_has_title_and_heading_but_text_does_not():
     assert "Doc >" not in s.text
 
 
-@pytest.mark.skipif(not SEED.is_dir(), reason="synapse seed corpus not present")
+@pytest.mark.skipif(
+    not SEED.is_dir(), reason=f"cross-repo check: synapse seed corpus not found at {SEED}"
+)
 def test_span_text_is_verbatim_substring_of_every_seed_file():
     count = 0
     for p in SEED.glob("*.md"):
@@ -77,7 +79,9 @@ def test_odd_path_chars_are_cleaned_and_stay_distinct():
     assert ID_PATTERN.fullmatch(ia)
 
 
-@pytest.mark.skipif(not CITETRAIL.is_file(), reason="citetrail source not present")
+@pytest.mark.skipif(
+    not CITETRAIL.is_file(), reason=f"cross-repo check: citetrail source not found at {CITETRAIL}"
+)
 def test_evidence_sha256_matches_citetrail():
     tree = ast.parse(CITETRAIL.read_text())
     node = next(n for n in tree.body if getattr(n, "name", "") == "normalise")

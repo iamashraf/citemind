@@ -1,5 +1,6 @@
 """mutual TLS: client identity (URI SAN) check and in-place certificate reload."""
 
+import os
 import shutil
 import socket
 import ssl
@@ -149,3 +150,25 @@ def test_tls_needs_a_client_identity(cfg, retriever, tls):
         http.make_server(
             replace(cfg, tls=tls, allowed_san=[]), retriever, "t", auth.TlsReloader(tls)
         )
+
+
+def test_a_failed_reload_is_retried_at_the_next_interval(tls, monkeypatch):
+    clock = [0.0]
+    reloader = auth.TlsReloader(tls, interval_s=1, clock=lambda: clock[0])
+    first, real, tries = reloader.context, auth.tls_context, []
+
+    def flaky(config):
+        tries.append(1)
+        if len(tries) == 1:
+            raise OSError("transient")
+        return real(config)
+
+    monkeypatch.setattr(auth, "tls_context", flaky)
+    stat = os.stat(tls.cert)
+    os.utime(
+        tls.cert, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**9)
+    )  # one change, never repeated
+    clock[0] = 2
+    assert reloader.context is first  # the transient failure keeps the old certificate
+    clock[0] = 4
+    assert reloader.context is not first and len(tries) == 2

@@ -1,6 +1,7 @@
 """An immutable searchable view of the corpus, built once and swapped by one assignment."""
 
 import hashlib
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -8,8 +9,10 @@ import numpy as np
 
 from citemind.llm import Embedder
 from citemind.provider.adapter_synapse import parse_document
-from citemind.provider.spans import Span, split_spans
+from citemind.provider.records import DocumentRecord
+from citemind.provider.spans import Span, is_iso_date, split_spans
 
+log = logging.getLogger("citemind.provider")
 BATCH = 32
 
 
@@ -18,6 +21,7 @@ class Snapshot:
     spans: tuple[Span, ...]
     vectors: np.ndarray  # one unit row per span, read-only
     index_version: str
+    skipped: tuple[tuple[str, str], ...] = ()  # (document id, reason): never indexed, never served
 
     def search(self, query_vector, labels: frozenset[str], k: int) -> list[tuple[Span, float]]:
         """Top k visible spans. Visibility is decided before ranking: a span with no labels is
@@ -53,17 +57,38 @@ def _version(spans: list[Span], model: str) -> str:
     return digest.hexdigest()
 
 
+def _load(doc_id: str, raw: str) -> tuple[DocumentRecord | None, str]:
+    """The record, or None and why. A bad date would make Synapse reject the whole reply."""
+    if raw.startswith(("\N{ZERO WIDTH NO-BREAK SPACE}", "---\r\n")):  # the reader needs LF, no BOM
+        return None, "bom_or_crlf"
+    record = parse_document(doc_id, raw)
+    if record is None:
+        return None, "no_readable_front_matter"
+    if not is_iso_date(record.effective_date):
+        return None, "bad_effective_date"
+    return record, ""
+
+
 def build_snapshot(folder: Path, embedder: Embedder) -> Snapshot:
     spans: list[Span] = []
+    skipped: list[tuple[str, str]] = []
+    root = folder.resolve()
     for file in sorted(folder.rglob("*.md")):
         rel = file.relative_to(folder)
         if any(p.startswith(".") for p in rel.parts):
             continue
-        raw = file.read_bytes().decode()  # no newline translation: spans stay verbatim
-        if record := parse_document(rel.with_suffix("").as_posix(), raw):
+        doc_id = rel.with_suffix("").as_posix()
+        record, reason = None, "outside_corpus"  # a symlink out of the folder
+        if file.resolve().is_relative_to(root):
+            # no newline translation: spans stay verbatim
+            record, reason = _load(doc_id, file.read_bytes().decode())
+        if record:
             spans += split_spans(record)
+        else:
+            skipped.append((doc_id, reason))
+            log.warning("skipped document %s: %s", doc_id, reason)  # the id only, never text
     texts = [s.embed_text for s in spans]
     rows = [v for i in range(0, len(texts), BATCH) for v in embedder.embed(texts[i : i + BATCH])]
     vectors = _unit(np.array(rows, dtype=np.float32)) if rows else np.zeros((0, 0), np.float32)
     vectors.flags.writeable = False
-    return Snapshot(tuple(spans), vectors, _version(spans, embedder.model))
+    return Snapshot(tuple(spans), vectors, _version(spans, embedder.model), tuple(skipped))

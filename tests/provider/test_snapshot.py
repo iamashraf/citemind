@@ -1,4 +1,5 @@
 import dataclasses
+import logging
 from pathlib import Path
 
 import numpy as np
@@ -87,7 +88,9 @@ def test_rows_are_unit_and_empty_folder_is_safe(write_docs, doc, embedder, tmp_p
     assert empty.search([1.0] * 64, PUBLIC, 5) == []
 
 
-@pytest.mark.skipif(not SEED.is_dir(), reason="synapse seed corpus not present")
+@pytest.mark.skipif(
+    not SEED.is_dir(), reason=f"cross-repo check: synapse seed corpus not found at {SEED}"
+)
 def test_seed_corpus_current_edition_outranks_superseded(embedder):
     snap = build_snapshot(SEED, embedder)
     ids = {s.doc_id for s in snap.spans}
@@ -96,3 +99,40 @@ def test_seed_corpus_current_edition_outranks_superseded(embedder):
     hits = top_ids(snap, "card fees debit abroad", PUBLIC | {"verified"}, embedder, k=50)
     assert "fees-cards-2025" not in hits
     assert "fees-cards" in hits
+
+
+def test_documents_with_no_valid_date_are_never_indexed(write_docs, doc, embedder, caplog):
+    caplog.set_level(logging.WARNING, logger="citemind.provider")
+    folder = write_docs(
+        {
+            "ok.md": doc(body="alpha"),
+            "nodate.md": "---\naudience: public\n---\n# T\n\nSECRET-BODY\n",
+            "impossible.md": doc(body="SECRET-BODY", date="2026-02-30"),
+            "quoted.md": doc(body="SECRET-BODY", date='"2026-02-30"'),
+            "compact.md": doc(body="SECRET-BODY", date="20260101"),
+            "bad-yaml.md": "---\naudience: [oops\n---\n# T\n\nSECRET-BODY\n",
+        }
+    )
+    crlf = b"---\r\naudience: public\r\neffective_date: 2026-01-01\r\n---\r\n# T\r\n"
+    (folder / "crlf.md").write_bytes(crlf)
+    (folder / "bom.md").write_bytes(b"\xef\xbb\xbf" + doc().encode())
+    snap = build_snapshot(folder, embedder)
+    assert {s.doc_id for s in snap.spans} == {"ok"}
+    assert dict(snap.skipped) == {
+        "nodate": "bad_effective_date", "impossible": "no_readable_front_matter",
+        "quoted": "bad_effective_date",
+        "compact": "bad_effective_date", "bad-yaml": "no_readable_front_matter",
+        "crlf": "bom_or_crlf", "bom": "bom_or_crlf",
+    }  # fmt: skip
+    assert "nodate" in caplog.text and "SECRET-BODY" not in caplog.text
+
+
+def test_symlink_out_of_the_corpus_is_skipped(doc, embedder, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "leak.md").write_text(doc(body="SECRET-BODY"))
+    inside = tmp_path / "corpus"
+    inside.mkdir()
+    (inside / "leak.md").symlink_to(outside / "leak.md")
+    snap = build_snapshot(inside, embedder)
+    assert snap.spans == () and snap.skipped == (("leak", "outside_corpus"),)

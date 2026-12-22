@@ -4,6 +4,7 @@ import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass
+from datetime import date
 
 from citemind.provider.records import DocumentRecord
 
@@ -29,6 +30,14 @@ class Span:
     def embed_text(self) -> str:
         heading = self.heading_path[-1] if self.heading_path else self.title
         return f"{self.title} > {heading}\n{self.text}"
+
+
+def is_iso_date(value: str) -> bool:
+    """What Synapse accepts as effective_date: date.fromisoformat on YYYY-MM-DD."""
+    try:
+        return bool(_DATE.fullmatch(value)) and bool(date.fromisoformat(value))
+    except ValueError:
+        return False
 
 
 def normalise(text: str) -> str:

@@ -18,6 +18,6 @@ def memory_is_stale(run_dir: Path, corpus_folder: Path) -> bool:
     """True when the run has no stored corpus hash or the corpus changed since training."""
     try:
         trained = json.loads((run_dir / "metrics.json").read_text()).get("corpus_hash")
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError, AttributeError:  # AttributeError: not a JSON object
         return True
     return trained != corpus_hash(corpus_folder)

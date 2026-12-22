@@ -40,8 +40,9 @@ class FakeRetriever:
         self.gate: threading.Event | None = None  # search waits on it
         self.entered = threading.Semaphore(0)
         self.error: Exception | None = None
+        self.leaky = False  # ignore labels, as a buggy retriever would
 
-    def search(self, query, labels, k):
+    def search(self, query, labels, k, timeout=None):
         self.calls.append((query, labels, k))
         self.entered.release()
         if self.gate:
@@ -50,7 +51,7 @@ class FakeRetriever:
             threading.Event().wait(self.delay)
         if self.error:
             raise self.error
-        return [h for h in self.hits if set(h.labels) <= labels][:k]
+        return [h for h in self.hits if self.leaky or set(h.labels) <= labels][:k]
 
 
 @pytest.fixture

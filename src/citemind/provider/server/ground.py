@@ -29,6 +29,10 @@ class Hit:
     score: float
 
 
+class DeadlineExceeded(Exception):
+    """The retriever ran out of time: the reply is none with reason deadline."""
+
+
 class Retriever(Protocol):
     """An immutable view of the corpus. One request uses one retriever from start to end."""
 
@@ -40,8 +44,10 @@ class Retriever(Protocol):
         """Every label held by any document, for capabilities."""
         ...
 
-    def search(self, query: str, labels: frozenset[str], k: int) -> list[Hit]:
-        """At most k hits, best first. Hidden and superseded spans are never returned."""
+    def search(self, query: str, labels: frozenset[str], k: int, timeout: float) -> list[Hit]:
+        """At most k hits, best first. Hidden and superseded spans are never returned.
+
+        Raises DeadlineExceeded when slower than timeout seconds."""
         ...
 
 
@@ -90,20 +96,26 @@ def ground(
     """
     if cfg.min_score is None:  # the gate is measured, never guessed
         raise ValueError("min_score is unset")
-    if clock() >= deadline_at:
+    remaining = deadline_at - clock()
+    if remaining <= 0:
         return _none(retriever, cfg, "deadline")
-    hits = retriever.search(request.query, request.labels, request.max_items)
+    try:
+        hits = retriever.search(request.query, request.labels, request.max_items, remaining)
+    except DeadlineExceeded:
+        return _none(retriever, cfg, "deadline")
     if clock() >= deadline_at:  # a late answer is no answer (S9)
         return _none(retriever, cfg, "deadline")
     if not hits:
         return _none(retriever, cfg, "not_in_corpus")
+    if any(not h.labels or not set(h.labels) <= request.labels or h.superseded_by for h in hits):
+        raise ValueError("retriever returned a hidden or superseded hit")  # fail closed
     kept = [h for h in hits if h.score >= cfg.min_score]
     if not kept:
         return _none(retriever, cfg, "below_gate")
     evidence: list[dict] = []
     seen: set[str] = set()
     notes: list[str] = []
-    for hit in kept[: request.max_items]:
+    for hit in kept:
         if not ID_PATTERN.match(hit.id) or not hit.id.startswith(f"{cfg.name}:"):
             raise ValueError("retriever returned a bad evidence id")
         item = _evidence(hit)
@@ -114,10 +126,10 @@ def ground(
             continue
         seen.add(hit.id)
         evidence.append(item)
-    if not evidence:
-        return _none(retriever, cfg, "below_gate")
+    if not evidence:  # every hit was too long: the corpus has the answer, so not below_gate
+        return _reply(retriever, cfg, "none", reason="item_too_long", notes=notes)
     extra: dict = {"notes": notes} if notes else {}
     low = cfg.low_confidence_score
-    if low is not None and kept[0].score < low:
+    if low is not None and evidence[0]["score"] < low:
         extra["low_confidence"] = True
     return _reply(retriever, cfg, "found", evidence=evidence, **extra)

@@ -22,7 +22,7 @@ class LLMClient(Protocol):
 class Embedder(Protocol):
     model: str
 
-    def embed(self, texts: list[str]) -> list[list[float]]: ...
+    def embed(self, texts: list[str], timeout: float | None = None) -> list[list[float]]: ...
 
 
 class OllamaClient:
@@ -54,8 +54,12 @@ class OllamaClient:
             raise ValueError("reply hit the length cap")
         return data["message"]["content"]
 
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        resp = self._http.post("/api/embed", json={"model": self.model, "input": texts})
+    def embed(self, texts: list[str], timeout: float | None = None) -> list[list[float]]:
+        resp = self._http.post(
+            "/api/embed",
+            json={"model": self.model, "input": texts},
+            timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
+        )
         resp.raise_for_status()
         return resp.json()["embeddings"]
 

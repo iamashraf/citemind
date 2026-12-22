@@ -14,6 +14,7 @@ from citemind.cli_provider import provider as provider_cmd
 from citemind.config import DEFAULT_PATH, load_config
 from citemind.generate import generator, records, run
 from citemind.llm import CachedClient, OllamaClient, make_client
+from citemind.provider.calibrate import calibrate as calibrate_cmd
 
 CHUNKS_PATH = Path("data/corpus/chunks.jsonl")
 GEN_NUM_CTX = 16384  # pass 2 and 4 prompts list dozens of pairs
@@ -24,6 +25,7 @@ app = typer.Typer(
 
 
 app.command("provider")(provider_cmd)
+app.command("calibrate")(calibrate_cmd)
 
 Pick = Annotated[str | None, typer.Option(help="Ollama model name to save.")]
 

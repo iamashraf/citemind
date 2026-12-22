@@ -10,7 +10,7 @@ class FakeEmbedder:
         self.model = model
         self.calls = 0
 
-    def embed(self, texts):
+    def embed(self, texts, timeout=None):
         self.calls += 1
         return [[float(t.count(w)) + 0.01 for w in WORDS] for t in texts]
 

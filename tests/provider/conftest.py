@@ -9,7 +9,7 @@ class BagEmbedder:
 
     model = "fake-bag"
 
-    def embed(self, texts):
+    def embed(self, texts, timeout=None):
         out = []
         for t in texts:
             v = [0.01] * 64

@@ -10,11 +10,14 @@ _FRONT = re.compile(r"---\n(.*?\n)---\n", re.S)
 
 
 def parse_document(doc_id: str, raw: str) -> DocumentRecord | None:
-    """None for a file without front matter (a README describes the folder)."""
+    """None for a file without readable front matter (a README describes the folder)."""
     match = _FRONT.match(raw)
     if not match:
         return None
-    meta = yaml.safe_load(match[1])
+    try:
+        meta = yaml.safe_load(match[1])
+    except yaml.YAMLError, ValueError:  # ValueError: YAML builds 2026-02-30 as a date and fails
+        return None
     if not isinstance(meta, dict):
         return None
     return DocumentRecord(

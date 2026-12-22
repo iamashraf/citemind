@@ -10,7 +10,7 @@ from citemind.config import Limits
 from citemind.provider.records import DocumentRecord
 from citemind.provider.server.contract import Invalid, validate
 from citemind.provider.server.ground import ID_PATTERN
-from citemind.provider.spans import evidence_id, split_spans
+from citemind.provider.spans import evidence_id, normalise, split_spans
 
 from .conftest import FakeRetriever, hit
 
@@ -145,7 +145,28 @@ def test_gate_and_low_confidence(serve):
 def test_evidence_text_is_normalised_with_matching_sha(serve):
     e = serve().client.ground()[2]["evidence"][0]
     assert e["text"] == "The late fee is £12 (1)."
-    assert e["sha256"] == hashlib.sha256(e["text"].encode()).hexdigest()
+    assert e["sha256"] == hashlib.sha256(normalise(e["text"]).encode()).hexdigest()  # as Synapse
+
+
+def test_all_hits_too_long_is_not_below_gate(serve):
+    long = hit(1, 0.9, text="x " * 30_000)
+    body = serve(ret=FakeRetriever([long])).client.ground()[2]
+    assert (body["status"], body["reason"], body["notes"]) == (
+        "none",
+        "item_too_long",
+        ["item_too_long"],
+    )
+
+
+def test_a_retriever_that_ignores_labels_fails_closed(serve):
+    secret = hit(1, 0.9, labels=("verified",), text="SECRET")
+    ret = FakeRetriever([secret])
+    ret.leaky = True
+    status, _, body = serve(ret=ret).client.ground(labels=["public"])
+    assert status == 503 and "SECRET" not in str(body)
+    old = FakeRetriever([hit(1, 0.9, superseded_by="x")])
+    old.leaky = True
+    assert serve(ret=old).client.ground()[0] == 503
 
 
 def test_invalid_requests():

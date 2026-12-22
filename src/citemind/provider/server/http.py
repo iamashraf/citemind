@@ -28,6 +28,15 @@ from citemind.provider.server.ground import Retriever, ground
 log = logging.getLogger("citemind.provider")
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
 _TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}")
+_ERROR_CODES = {  # for errors raised before a route runs, so they too use the JSON schema
+    400: "invalid",
+    408: "timeout",
+    414: "uri_too_long",
+    431: "headers_too_large",
+    501: "not_implemented",
+    505: "http_version",
+}
+NAME = re.compile(r"[a-z][a-z0-9_-]{0,19}")  # keeps "name:id@date#sN" under Synapse's 200 chars
 ROUTES = {
     ("POST", "/v1/ground"): "ground",
     ("GET", "/v1/capabilities"): "capabilities",
@@ -37,7 +46,9 @@ ROUTES = {
 
 
 class Handler(BaseHTTPRequestHandler):
-    timeout = 30  # a stalled client frees its thread
+    timeout = 10  # a stalled client frees its thread
+    server_version = "citemind"
+    sys_version = ""
     peer_cert: dict
     received: float
     request_id: str
@@ -47,6 +58,7 @@ class Handler(BaseHTTPRequestHandler):
         return cast("_Server", self.server)
 
     def setup(self) -> None:
+        self.received = time.monotonic()  # the host's clock includes the TLS handshake
         if self.srv.reloader:  # the handshake runs in the request thread: a stalled peer cannot
             self.request.settimeout(self.timeout)  # block accept, and a failure reaches no route
             self.request.do_handshake()
@@ -55,6 +67,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, format, *args) -> None:
         """Silent: the default writes the request line, and error lines can echo input."""
+
+    def send_error(self, code, message=None, explain=None) -> None:
+        """Replaces the HTML page the base class writes, which echoes request input."""
+        self.close_connection = True
+        self.request_id = getattr(self, "request_id", None) or uuid.uuid4().hex
+        self._fail(code, _ERROR_CODES.get(code, "invalid"))
 
     def _send(self, status: int, payload: dict, headers: dict | None = None) -> int:
         body = json.dumps(payload).encode()
@@ -74,12 +92,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
             raise Invalid("content_type")
         length = self.headers.get("Content-Length", "")
-        if not length.isdigit():
+        if not (length.isascii() and length.isdigit()):
             raise Invalid("body")
         if int(length) > self.srv.cfg.limits.max_body_bytes:  # refused before the body is read
             raise Invalid("too_large")
         try:
-            return json.loads(self.rfile.read(int(length)))
+            return json.loads(self.rfile.read(int(length)).decode("utf-8"))  # not UTF-16/32
         except ValueError:  # includes bad UTF-8
             raise Invalid("body") from None
 
@@ -115,7 +133,10 @@ class Handler(BaseHTTPRequestHandler):
         if not allowed:
             return self._fail(404, "not_found")
         if self.command not in allowed:
-            return self._send(405, error_body("method_not_allowed"), {"Allow": allowed[0]})
+            return self._send(
+                405, error_body("method_not_allowed", request_id=self.request_id),
+                {"Allow": ", ".join(allowed)},
+            )  # fmt: skip
         if path.startswith("/v1/"):
             cfg = self.srv.cfg
             if self.srv.reloader and not auth.san_allowed(self.peer_cert, cfg.allowed_san):
@@ -135,7 +156,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"status": "ok"})
 
     def _handle(self) -> None:
-        self.received = start = time.monotonic()
+        start = self.received
         self.request_id = uuid.uuid4().hex
         match = _TRACEPARENT.fullmatch(self.headers.get("traceparent", ""))
         try:
@@ -187,6 +208,11 @@ def make_server(
     """Refuses to start without a gate, a token, and (over TLS) a client identity."""
     if cfg.min_score is None:
         raise ValueError("provider.min_score is unset: measure it on the tune set")
+    if not NAME.fullmatch(cfg.name):
+        raise ValueError("provider.name must match [a-z][a-z0-9_-]{0,19}")
+    lim = cfg.limits
+    if min(vars(lim).values()) < 1 or lim.max_item_chars > 50_000 or lim.max_query_chars > 300:
+        raise ValueError("provider.limits is out of range")  # Synapse refuses what exceeds these
     if cfg.low_confidence_score is not None and cfg.low_confidence_score < cfg.min_score:
         raise ValueError("provider.low_confidence_score is below min_score")
     if not token:

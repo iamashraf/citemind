@@ -5,7 +5,9 @@ import pytest
 from citemind.provider.adapter_synapse import parse_document
 
 SEED = Path("/Users/<you>/github_space/synapse/seed/sample-bank/knowledge/docs")
-needs_seed = pytest.mark.skipif(not SEED.is_dir(), reason="synapse seed corpus not present")
+needs_seed = pytest.mark.skipif(
+    not SEED.is_dir(), reason=f"cross-repo check: synapse seed corpus not found at {SEED}"
+)
 
 
 def test_audience_and_extra_labels_and_scope():

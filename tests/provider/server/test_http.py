@@ -1,5 +1,7 @@
 """Provider-side rows S1, S10, plus auth, body cap, concurrency cap, logs and startup refusals."""
 
+import json
+import socket
 import threading
 import time
 from dataclasses import replace
@@ -10,6 +12,7 @@ import yaml
 from typer.testing import CliRunner
 
 from citemind.cli import app
+from citemind.config import Limits
 from citemind.provider.server import auth, http
 from citemind.provider.snapshot import Snapshot
 
@@ -156,6 +159,58 @@ def test_refuses_to_start_without_min_score(cfg, retriever):
 )
 def test_refuses_unsafe_config(cfg, retriever, over):
     with pytest.raises(ValueError, match="provider|loopback"):
+        http.make_server(replace(cfg, **over), retriever, TOKEN)
+
+
+def raw_exchange(port: int, data: bytes) -> tuple[int, dict]:
+    with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+        sock.sendall(data)
+        sock.shutdown(socket.SHUT_WR)
+        chunks = []
+        while chunk := sock.recv(65536):
+            chunks.append(chunk)
+    head, _, body = b"".join(chunks).partition(b"\r\n\r\n")
+    assert b"application/json" in head and b"BaseHTTP" not in head and b"Python" not in head
+    return int(head.split()[1]), json.loads(body)
+
+
+@pytest.mark.parametrize(
+    ("data", "status", "code"),
+    [
+        (b"TRACE / HTTP/1.1\r\n\r\n", 501, "not_implemented"),
+        (b"GET / HTTP/9.9\r\n\r\n", 505, "http_version"),
+        (b"GET / HTTP/1.1\r\nX: " + b"a" * 70_000 + b"\r\n\r\n", 431, "headers_too_large"),
+        (b"GET /" + b"a" * 70_000 + b" HTTP/1.1\r\n\r\n", 414, "uri_too_long"),
+        (b"garbage\r\n\r\n", 400, "invalid"),
+    ],
+)
+def test_errors_before_routing_use_the_json_schema(serve, data, status, code):
+    got, body = raw_exchange(serve().server_port, data)
+    assert (got, body["error"]) == (status, code) and body["request_id"]
+
+
+def test_non_ascii_content_length_is_400_not_500(serve):
+    req = b"POST /v1/ground HTTP/1.1\r\nContent-Type: application/json\r\n"
+    req += f"Authorization: Bearer {TOKEN}\r\n".encode() + b"Content-Length: \xb2\r\n\r\n"
+    status, body = raw_exchange(serve().server_port, req)
+    assert (status, body["error"]) == (400, "invalid")
+
+
+def test_utf16_body_is_refused(serve):
+    body = json.dumps({"query": "q", "labels": ["public"], "deadline_ms": 900}).encode("utf-16")
+    assert serve().client.request("POST", "/v1/ground", raw=body)[0] == 400
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {"name": "CiteMind"}, {"name": "a" * 21}, {"name": "1x"},
+        {"limits": Limits(max_concurrency=0)}, {"limits": Limits(max_item_chars=50_001)},
+        {"limits": Limits(max_query_chars=301)}, {"limits": Limits(max_body_bytes=0)},
+    ],
+)  # fmt: skip
+def test_refuses_bad_name_and_limits(cfg, retriever, over):
+    with pytest.raises(ValueError, match="provider"):
         http.make_server(replace(cfg, **over), retriever, TOKEN)
 
 

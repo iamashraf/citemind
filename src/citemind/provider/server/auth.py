@@ -1,5 +1,6 @@
 """Who may call: bearer token, client certificate identity, and in-place certificate reload."""
 
+import hashlib
 import hmac
 import logging
 import ssl
@@ -22,7 +23,9 @@ def load_token(path: str | Path) -> str:
 
 def bearer_ok(header: str, token: str) -> bool:
     scheme, _, given = header.partition(" ")
-    return scheme.lower() == "bearer" and hmac.compare_digest(given.encode(), token.encode())
+    # digests have equal lengths, so the compare does not leak the token length
+    digest = lambda s: hashlib.sha256(s.encode()).digest()  # noqa: E731
+    return scheme.lower() == "bearer" and hmac.compare_digest(digest(given), digest(token))
 
 
 def san_allowed(cert: dict, allowed: list[str] | tuple[str, ...]) -> bool:
@@ -43,7 +46,7 @@ def tls_context(tls: Tls) -> ssl.SSLContext:
 class TlsReloader:
     """Hands out the current TLS context. Cert files are renewed in place, so a changed file
     (mtime, size, inode) is reloaded without a restart. A bad or half-written file keeps the old
-    context, and the next change retries."""
+    context, and the next interval retries."""
 
     def __init__(
         self,
@@ -69,9 +72,9 @@ class TlsReloader:
                 try:
                     stamp = self._stat()
                     if stamp != self._stamp:
-                        self._stamp = stamp
                         self._ctx = tls_context(self.tls)
+                        self._stamp = stamp  # only after a good load: a failure retries
                         log.info("tls reloaded")
-                except (OSError, ssl.SSLError):
+                except OSError, ssl.SSLError:
                     log.warning("tls reload failed, keeping the old certificate")
             return self._ctx
