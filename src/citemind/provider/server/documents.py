@@ -8,6 +8,7 @@ from typing import Protocol
 from urllib.parse import parse_qs, unquote
 
 from citemind.provider.ingest_record import Rejected
+from citemind.provider.server import rails
 from citemind.provider.server.contract import Invalid
 from citemind.provider.store import DocumentStore
 
@@ -79,6 +80,9 @@ def _write(
             seen["supersedes"] = (
                 len(body["supersedes"]) if isinstance(body.get("supersedes"), list) else 0
             )
+        if isinstance(body, dict) and isinstance(body.get("text"), str):
+            for rule in rails.scan(body["text"]):  # advice only: the document is never changed
+                audit(ex, "scan", doc_id, result=rule)
         dry = _dry_run(args)
         state, result = store.put(doc_id, body, dry_run=dry)
         op = "dry_run" if dry else "put"

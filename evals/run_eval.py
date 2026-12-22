@@ -1,0 +1,154 @@
+"""Measure /v1/ground on evals/data/questions.jsonl through a real in-process provider.
+
+  uv run python evals/run_eval.py            nomic-embed-text through Ollama (embeddings only)
+  uv run python evals/run_eval.py --fake     deterministic fake embedder, for CI
+  uv run python evals/run_eval.py --serve    start the provider and wait, for promptfoo
+
+Reads the thresholds from config.yaml and changes none. Writes evals/results/<date>.json.
+"""
+
+import argparse
+import json
+import re
+import threading
+import time
+from dataclasses import replace
+from datetime import date
+from http.client import HTTPConnection
+from pathlib import Path
+
+import numpy as np
+from fake_embedder import FakeEmbedder
+
+from citemind.config import DEFAULT_PATH, load_config
+from citemind.llm import OllamaClient
+from citemind.provider.server import http
+from citemind.provider.server.retriever import SnapshotRetriever
+from citemind.provider.snapshot import build_snapshot
+
+HERE = Path(__file__).parent
+TOKEN = "eval-token"  # noqa: S105  a throwaway for a server on loopback
+FAKE_GATES = (0.15, 0.30)  # min_score, low_confidence_score: arbitrary, the fake is not nomic
+EVIDENCE_KEY = re.compile(r"^[^:]+:(.+?)(?:@\d{4}-\d{2}-\d{2})?#s(\d+)$")
+BODY = {"labels": ["public", "verified"], "deadline_ms": 2000}
+
+
+def span_key(evidence_id: str) -> str:
+    doc, n = EVIDENCE_KEY.match(evidence_id).groups()
+    return f"{doc}#s{n}"
+
+
+def start(fake: bool, port: int = 0, corpus: Path | None = None):
+    """The provider on loopback; returns (server, config)."""
+    cfg = load_config(DEFAULT_PATH)
+    p = replace(cfg.provider, port=port)
+    embedder = FakeEmbedder() if fake else OllamaClient(cfg.rag.embedding_model)
+    if fake:
+        p = replace(p, min_score=FAKE_GATES[0], low_confidence_score=FAKE_GATES[1])
+    snapshot = build_snapshot(corpus or Path(cfg.corpus.path), embedder)
+    server = http.make_server(
+        p, SnapshotRetriever(snapshot, embedder, p.name), TOKEN, None, None, None
+    )
+    threading.Thread(target=lambda: server.serve_forever(0.05), daemon=True).start()
+    return server, p
+
+
+def ground(port: int, query: str) -> tuple[dict, float]:
+    conn = HTTPConnection("127.0.0.1", port, timeout=10)
+    headers = {"Content-Type": "application/json", "Authorization": f"Bearer {TOKEN}"}
+    t0 = time.perf_counter()
+    try:
+        conn.request("POST", "/v1/ground", json.dumps({**BODY, "query": query}), headers)
+        resp = conn.getresponse()
+        reply = json.loads(resp.read())
+    finally:
+        conn.close()
+    return {**reply, "http": resp.status}, (time.perf_counter() - t0) * 1000
+
+
+def score(row: dict, reply: dict, ms: float) -> dict:
+    found = reply.get("status") == "found"
+    keys = [span_key(e["id"]) for e in reply.get("evidence", [])]
+    gold = set(row["gold_spans"])
+    docs = [k.rsplit("#", 1)[0] for k in keys]
+    return {
+        "id": row["id"], "kind": row["kind"], "source": row["source"], "ms": ms,
+        "http": reply["http"], "status": reply.get("status"), "reason": reply.get("reason"),
+        "found": found, "low_confidence": found and bool(reply.get("low_confidence")),
+        "top_score": reply["evidence"][0]["score"] if found else None,
+        "recall3": bool(gold & set(keys[:3])), "recall5": bool(gold & set(keys[:5])),
+        "doc1": bool(docs and docs[0] in row["gold_docs"]),
+    }  # fmt: skip
+
+
+def rate(rows: list[dict], f) -> float:
+    return round(sum(f(r) for r in rows) / len(rows), 3)
+
+
+def summarise(scored: list[dict]) -> dict:
+    groups: dict[str, list[dict]] = {}
+    for s in scored:
+        for name in (s["kind"], f"{s['kind']}/{s['source']}"):
+            groups.setdefault(name, []).append(s)
+    out = {}
+    for name, rows in sorted(groups.items()):
+        n = len(rows)
+        ms = [r["ms"] for r in rows]
+        out[name] = {
+            "n": n, "found": rate(rows, lambda r: r["found"]),
+            "low_confidence": rate(rows, lambda r: r["low_confidence"]),
+            "confident_found": rate(rows, lambda r: r["found"] and not r["low_confidence"]),
+            "p50_ms": round(float(np.percentile(ms, 50)), 1),
+            "p95_ms": round(float(np.percentile(ms, 95)), 1),
+        }  # fmt: skip
+        if name.startswith("answerable"):
+            out[name] |= {
+                "recall@3": rate(rows, lambda r: r["recall3"]),
+                "recall@5": rate(rows, lambda r: r["recall5"]),
+                "right_doc@1": rate(rows, lambda r: r["doc1"]),
+            }
+    return out
+
+
+def table(groups: dict) -> str:
+    cols = ["n", "found", "lowconf", "confid", "r@3", "r@5", "doc@1", "p50ms", "p95ms"]
+    head = f"{'group':<26}" + "".join(f"{c:>8}" for c in cols)
+    lines = [head]
+    for name, g in groups.items():
+        keys = ("n", "found", "low_confidence", "confident_found", "recall@3", "recall@5")
+        keys += ("right_doc@1", "p50_ms", "p95_ms")
+        lines.append(f"{name:<26}" + "".join(f"{g.get(k, '-'):>8}" for k in keys))
+    return "\n".join(lines)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    ap.add_argument("--fake", action="store_true", help="fake embedder, no Ollama")
+    ap.add_argument("--serve", type=int, nargs="?", const=8443, metavar="PORT")
+    ap.add_argument("--data", type=Path, default=HERE / "data" / "questions.jsonl")
+    args = ap.parse_args()
+    server, p = start(args.fake, args.serve or 0)
+    if args.serve:
+        print(f"serving on http://127.0.0.1:{server.server_port} token={TOKEN} (ctrl-c to stop)")
+        threading.Event().wait()
+    rows = [json.loads(line) for line in args.data.read_text().splitlines() if line]
+    try:
+        scored = [score(r, *ground(server.server_port, r["question"])) for r in rows]
+    finally:
+        server.shutdown()
+        server.server_close()
+    groups = summarise(scored)
+    result = {
+        "date": date.today().isoformat(), "embedder": "fake" if args.fake else "nomic-embed-text",
+        "min_score": p.min_score, "low_confidence_score": p.low_confidence_score,
+        "groups": groups, "questions": scored,
+    }  # fmt: skip
+    out = HERE / "results" / f"{result['date']}{'-fake' if args.fake else ''}.json"
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(json.dumps(result, indent=1))
+    print(table(groups), f"\nmin_score={p.min_score} low_confidence_score={p.low_confidence_score}")
+    print(f"wrote {out}")
+
+
+if __name__ == "__main__":
+    main()

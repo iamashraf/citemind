@@ -1,5 +1,6 @@
 """The /v1/ground call: evidence for a host, never prose. The host decides labels."""
 
+import logging
 import re
 import time
 from collections.abc import Callable
@@ -7,9 +8,11 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from citemind.config import Provider
+from citemind.provider.server import rails
 from citemind.provider.server.contract import GroundRequest, provider_info
 from citemind.provider.spans import evidence_sha256, normalise
 
+log = logging.getLogger("citemind.provider")
 ID_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,31}:[A-Za-z0-9._:@#/-]{1,200}$")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -94,6 +97,9 @@ def ground(
 
     Raises when the retriever fails: the caller turns that into a 503, never a decline.
     """
+    if rule := rails.check(request.query):  # a refusal is an answer, never an error
+        log.info("refused rule=%s", rule)  # the rule name only, never the query
+        return _none(retriever, cfg, "refused")
     if cfg.min_score is None:  # the gate is measured, never guessed
         raise ValueError("min_score is unset")
     remaining = deadline_at - clock()

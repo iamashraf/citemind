@@ -1,0 +1,8 @@
+# Run: see evals/README.md. Needs CITEMIND_TOKEN (and CITEMIND_URL if not http://127.0.0.1:8443).
+# PROMPTFOO_PYTHON must point at a python 3.9+; the scripts use the standard library only.
+description: citemind /v1/ground on the eval set (code assertions only, no judge model)
+prompts:
+  - "{{question}}"
+providers:
+  - id: file://provider.py
+tests: file://tests.py:generate_tests
