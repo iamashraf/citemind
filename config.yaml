@@ -63,6 +63,6 @@ provider:
     max_item_chars: 50000
     max_deadline_ms: 2300
     max_body_bytes: 16384
-    max_concurrency: 2
+    max_concurrency: 8
     max_connections: 32
     max_total_spans: 20000
