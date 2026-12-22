@@ -164,7 +164,7 @@ def test_the_log_never_holds_the_query(hostile, log_lines):
 
 
 def test_the_ground_log_names_status_and_evidence_ids_only(hostile, log_lines):
-    _, body, _ = hostile.client.ground(query="what is the late payment fee")
+    _, _, body = hostile.client.ground(query="what is the late payment fee")
     ids = ",".join(e["id"] for e in body.get("evidence", [])) or "-"
     line = next(x for x in log_lines() if x.startswith("ground status="))
     assert f"status={body['status']}" in line and f"ids={ids}" in line
