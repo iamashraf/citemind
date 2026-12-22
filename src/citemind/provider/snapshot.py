@@ -118,17 +118,26 @@ def embed_spans(
 
 
 def snapshot_of(
-    records: list[DocumentRecord], embedder: Embedder, skipped: list[tuple[str, str]] | None = None
+    records: list[DocumentRecord],
+    embedder: Embedder,
+    skipped: list[tuple[str, str]] | None = None,
+    max_total_spans: int | None = None,
 ) -> Snapshot:
     spans = [s for r in sorted(records, key=lambda r: r.id) for s in split_spans(r)]
+    if max_total_spans is not None and len(spans) > max_total_spans:  # before any embedding
+        raise ValueError(
+            f"the corpus has {len(spans)} spans: over limits.max_total_spans ({max_total_spans})"
+        )
     vectors = embed_spans(spans, embedder)
     vectors.flags.writeable = False
     return Snapshot(tuple(spans), vectors, _version(spans, embedder.model), tuple(skipped or ()))
 
 
-def build_snapshot(folder: Path, embedder: Embedder) -> Snapshot:
+def build_snapshot(
+    folder: Path, embedder: Embedder, max_total_spans: int | None = None
+) -> Snapshot:
     records, skipped = read_folder(folder)
-    return snapshot_of(records, embedder, skipped)
+    return snapshot_of(records, embedder, skipped, max_total_spans)
 
 
 def derive(

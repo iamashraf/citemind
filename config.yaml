@@ -42,6 +42,10 @@ provider:
   low_confidence_score: 0.7562
   # the gate is only valid for the model it was measured with; the server refuses to start if it differs
   calibrated_model: nomic-embed-text
+  # keep the embedding model loaded between requests; units are required
+  embed_keep_alive: 30m
+  # vectors survive a restart here, so only changed spans are re-embedded (no document text inside)
+  vector_cache_dir: data/provider/cache
   # Ingest (PUT/DELETE/GET /v1/documents) is off unless write_token_file is set. The write token
   # must differ from the read token. With tls, write_allowed_san must not overlap allowed_san.
   # write_token_file: data/provider/write-token
@@ -61,3 +65,4 @@ provider:
     max_body_bytes: 16384
     max_concurrency: 2
     max_connections: 32
+    max_total_spans: 20000

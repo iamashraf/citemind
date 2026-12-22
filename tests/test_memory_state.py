@@ -24,6 +24,19 @@ def test_fresh_then_stale_after_edit_or_add(tmp_path):
     assert memory_is_stale(run, corpus)
 
 
+def test_only_markdown_files_count(tmp_path):
+    corpus = tmp_path / "corpus"
+    (corpus / "sub").mkdir(parents=True)
+    (corpus / "a.md").write_text("one")
+    before = corpus_hash(corpus)
+    (corpus / "notes.txt").write_text("x")
+    (corpus / ".DS_Store").write_bytes(b"x")
+    (corpus / "sub" / "img.png").write_bytes(b"x")
+    assert corpus_hash(corpus) == before
+    (corpus / "sub" / "b.md").write_text("two")
+    assert corpus_hash(corpus) != before
+
+
 def test_missing_hash_or_metrics_is_stale(tmp_path):
     corpus = tmp_path / "corpus"
     corpus.mkdir()

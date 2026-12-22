@@ -5,6 +5,7 @@ import socket
 import threading
 import time
 from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -164,17 +165,21 @@ def test_refuses_to_start_when_calibrated_for_another_model(cfg, retriever):
             )  # fmt: skip
 
 
+STUB = SimpleNamespace(model="nomic-embed-text", embed=lambda *a, **k: [[1.0]])
+
+
 def test_cli_refuses_a_model_the_gate_was_not_measured_with(tmp_path, monkeypatch):
     with open("config.yaml") as f:
         raw = yaml.safe_load(f)
     raw["provider"]["calibrated_model"] = "mxbai-embed-large"
     (tmp_path / "token").write_text(TOKEN)
     raw["provider"]["token_file"] = str(tmp_path / "token")
+    raw["provider"]["vector_cache_dir"] = str(tmp_path / "vec")
     cfg_file = tmp_path / "config.yaml"
     cfg_file.write_text(yaml.safe_dump(raw))
     empty = Snapshot((), np.zeros((0, 2), dtype=np.float32), "v0")
-    monkeypatch.setattr("citemind.cli_provider.build_snapshot", lambda *a: empty)
-    monkeypatch.setattr("citemind.cli_provider.OllamaClient", lambda *a: object())
+    monkeypatch.setattr("citemind.cli_provider.build_snapshot", lambda *a, **k: empty)
+    monkeypatch.setattr("citemind.cli_provider.OllamaClient", lambda *a, **k: STUB)
     result = CliRunner().invoke(app, ["provider", "--config", str(cfg_file)])
     assert result.exit_code == 1 and "calibrated_model" in result.output
 
@@ -233,6 +238,7 @@ def test_utf16_body_is_refused(serve):
         {"name": "CiteMind"}, {"name": "a" * 21}, {"name": "1x"},
         {"limits": Limits(max_concurrency=0)}, {"limits": Limits(max_item_chars=50_001)},
         {"limits": Limits(max_query_chars=301)}, {"limits": Limits(max_body_bytes=0)},
+        {"limits": Limits(max_total_spans=0)},
     ],
 )  # fmt: skip
 def test_refuses_bad_name_and_limits(cfg, retriever, over):
@@ -255,10 +261,11 @@ def test_cli_refuses_without_min_score(tmp_path, monkeypatch):
     raw["provider"]["min_score"] = None
     (tmp_path / "token").write_text(TOKEN)
     raw["provider"]["token_file"] = str(tmp_path / "token")
+    raw["provider"]["vector_cache_dir"] = str(tmp_path / "vec")
     cfg_file = tmp_path / "config.yaml"
     cfg_file.write_text(yaml.safe_dump(raw))
     empty = Snapshot((), np.zeros((0, 2), dtype=np.float32), "v0")
-    monkeypatch.setattr("citemind.cli_provider.build_snapshot", lambda *a: empty)
-    monkeypatch.setattr("citemind.cli_provider.OllamaClient", lambda *a: object())
+    monkeypatch.setattr("citemind.cli_provider.build_snapshot", lambda *a, **k: empty)
+    monkeypatch.setattr("citemind.cli_provider.OllamaClient", lambda *a, **k: STUB)
     result = CliRunner().invoke(app, ["provider", "--config", str(cfg_file)])
     assert result.exit_code == 1 and "min_score" in result.output

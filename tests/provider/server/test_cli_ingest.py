@@ -15,14 +15,18 @@ def config(tmp_path, **provider):
     (tmp_path / "read").write_text("read-token")
     (tmp_path / "write").write_text("write-token")
     raw["corpus"]["path"] = str(tmp_path / "corpus")
-    raw["provider"] |= {"port": 0, "token_file": str(tmp_path / "read")} | provider
+    raw["provider"] |= {
+        "port": 0,
+        "token_file": str(tmp_path / "read"),
+        "vector_cache_dir": str(tmp_path / "vec"),
+    } | provider
     path = tmp_path / "config.yaml"
     path.write_text(yaml.safe_dump(raw))
     return path
 
 
 def run(tmp_path, monkeypatch, embedder, **provider):
-    monkeypatch.setattr("citemind.cli_provider.OllamaClient", lambda *a: embedder)
+    monkeypatch.setattr("citemind.cli_provider.OllamaClient", lambda *a, **k: embedder)
 
     def stop(self, *a):
         raise KeyboardInterrupt
@@ -39,6 +43,22 @@ def test_ingest_is_on_only_with_a_write_token_file(tmp_path, monkeypatch, embedd
         write_token_file=str(tmp_path / "write"), ingest_dir=str(tmp_path / "store"),
     )  # fmt: skip
     assert on.exit_code == 0 and "ingest on" in on.output and (tmp_path / "store").is_dir()
+
+
+def test_the_cache_is_written_and_a_corpus_over_the_cap_is_refused(tmp_path, monkeypatch, embedder):
+    (tmp_path / "corpus").mkdir()
+    (tmp_path / "corpus" / "a.md").write_text(
+        "---\naudience: public\neffective_date: 2026-01-01\n---\n# A\n\nBody.\n"
+    )
+    ok = run(tmp_path, monkeypatch, embedder)
+    assert ok.exit_code == 0 and (tmp_path / "vec" / "vectors.npz").exists()
+    fits = run(tmp_path, monkeypatch, embedder, limits={"max_total_spans": 1})
+    assert fits.exit_code == 0  # one span fits
+    (tmp_path / "corpus" / "b.md").write_text(
+        "---\naudience: public\neffective_date: 2026-01-01\n---\n# B\n\nBody.\n"
+    )
+    full = run(tmp_path, monkeypatch, embedder, limits={"max_total_spans": 1})
+    assert full.exit_code == 1 and "max_total_spans" in full.output
 
 
 def test_refuses_without_an_ingest_dir_or_with_equal_tokens(tmp_path, monkeypatch, embedder):

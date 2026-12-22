@@ -73,6 +73,7 @@ class Limits:
     max_connections: int = 32  # open sockets, TLS handshake and slow clients included
     max_document_bytes: int = 262_144  # ingest only: the largest text a PUT may carry
     max_documents: int = 1000  # ingest only
+    max_total_spans: int = 20_000  # whole store, ~60 MB of vectors; a PUT or seed over it fails
 
 
 @dataclass
@@ -98,6 +99,8 @@ class Provider:
     ingest_dir: str | None = None  # the document store; seeded from corpus.path once
     ingest_labels: list[str] | None = None  # allowlist for PUT labels; unset: any label
     calibrated_model: str | None = None  # the embedding model min_score was measured with
+    embed_keep_alive: str = "30m"  # with units: Ollama reads a bare number as seconds
+    vector_cache_dir: str | None = None  # read-only mode only: the ingest store keeps its own cache
 
     def check_model(self, embedding_model: str | None) -> None:
         # shortcut: None skips the check for library callers; the CLI always passes the model

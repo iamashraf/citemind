@@ -1,0 +1,18 @@
+{
+  "model": "nomic-embed-text",
+  "corpus": "corpus/synapse-docs",
+  "documents": 33,
+  "spans": 189,
+  "embed_calls_batch": 32,
+  "keep_alive": "30m",
+  "model_load_probe_s": 0.013,
+  "cold_empty_cache_s": 3.361,
+  "warm_cache_s": 0.023,
+  "warm_cache_file_load_s": 0.0019,
+  "uncached_baseline_s": 3.317,
+  "speedup_cold_over_warm": 149.3,
+  "cache_file_bytes": 629806,
+  "bytes_per_span": 3332,
+  "vectors_identical_cold_vs_warm": true,
+  "extrapolated_max_total_spans_20000_cache_mb": 66.6
+}

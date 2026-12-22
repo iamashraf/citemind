@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -10,6 +11,7 @@ import httpx
 
 Messages = list[dict[str, str]]
 TIMEOUT = 600.0
+KEEP_ALIVE = re.compile(r"(\d+(\.\d+)?(ms|s|m|h))+")
 MAX_REPLY_TOKENS = 8192  # stops runaway JSON output that would hit TIMEOUT
 
 
@@ -32,9 +34,15 @@ class OllamaClient:
         base_url: str = "http://localhost:11434",
         num_ctx: int = 8192,
         transport: httpx.BaseTransport | None = None,
+        keep_alive: str | None = None,
     ):
+        if keep_alive is not None and not (
+            isinstance(keep_alive, str) and KEEP_ALIVE.fullmatch(keep_alive)
+        ):
+            raise ValueError("keep_alive needs units, such as 30m: a bare number is seconds")
         self.model = model
         self.num_ctx = num_ctx
+        self.keep_alive = keep_alive
         self._http = httpx.Client(base_url=base_url, timeout=TIMEOUT, transport=transport)
 
     def chat(self, messages: Messages, json_mode: bool = False, **opts: Any) -> str:
@@ -55,9 +63,12 @@ class OllamaClient:
         return data["message"]["content"]
 
     def embed(self, texts: list[str], timeout: float | None = None) -> list[list[float]]:
+        body: dict[str, Any] = {"model": self.model, "input": texts}
+        if self.keep_alive:
+            body["keep_alive"] = self.keep_alive
         resp = self._http.post(
             "/api/embed",
-            json={"model": self.model, "input": texts},
+            json=body,
             timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
         )
         resp.raise_for_status()

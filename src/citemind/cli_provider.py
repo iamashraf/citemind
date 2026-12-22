@@ -1,6 +1,7 @@
 """citemind provider: serve /v1/ground to a host such as Synapse."""
 
 import logging
+import threading
 from pathlib import Path
 from typing import Annotated
 
@@ -8,11 +9,23 @@ import httpx
 import typer
 
 from citemind.config import DEFAULT_PATH, load_config
-from citemind.llm import OllamaClient
+from citemind.llm import Embedder, OllamaClient
 from citemind.provider.server import auth, http
 from citemind.provider.server.retriever import SnapshotRetriever
 from citemind.provider.snapshot import build_snapshot
 from citemind.provider.store import DocumentStore
+from citemind.provider.vector_cache import CachedEmbedder
+
+log = logging.getLogger("citemind.provider")
+WARM_TIMEOUT_S = 60.0  # a cold model load can take a while
+
+
+def warm_up(embedder: Embedder) -> None:
+    """Load the embedding model now, so the first request does not pay for it. Never raises."""
+    try:
+        embedder.embed(["warm-up"], WARM_TIMEOUT_S)
+    except (httpx.HTTPError, OSError, ValueError, KeyError) as err:
+        log.warning("embedding warm-up failed: %s", type(err).__name__)
 
 
 def provider(
@@ -28,19 +41,25 @@ def provider(
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     store = None
     try:
-        embedder = OllamaClient(cfg.rag.embedding_model)
+        embedder = OllamaClient(cfg.rag.embedding_model, keep_alive=p.embed_keep_alive)
+        threading.Thread(target=warm_up, args=(embedder,), daemon=True).start()  # beside the load
+        cache_dir = p.ingest_dir if p.write_token_file else p.vector_cache_dir
+        cached = CachedEmbedder(embedder, Path(cache_dir) / "vectors.npz") if cache_dir else None
+        builder = cached or embedder
         if p.write_token_file:
             if not p.ingest_dir:
                 raise ValueError("provider.ingest_dir is needed when write_token_file is set")
             allowed = None if p.ingest_labels is None else frozenset(p.ingest_labels)
             lim = p.limits
             store = DocumentStore(
-                Path(p.ingest_dir), embedder, Path(cfg.corpus.path), allowed,
-                lim.max_document_bytes, lim.max_documents,
+                Path(p.ingest_dir), builder, Path(cfg.corpus.path), allowed,
+                lim.max_document_bytes, lim.max_documents, max_total_spans=lim.max_total_spans,
             )  # fmt: skip
             snapshot = store.start()
         else:
-            snapshot = build_snapshot(Path(cfg.corpus.path), embedder)
+            snapshot = build_snapshot(Path(cfg.corpus.path), builder, p.limits.max_total_spans)
+        if cached:
+            cached.save([s.embed_text for s in snapshot.spans])  # only live spans stay
         retriever = SnapshotRetriever(snapshot, embedder, p.name)
         reloader = auth.TlsReloader(p.tls) if p.tls else None
         write_token = auth.load_token(p.write_token_file) if p.write_token_file else None
@@ -59,9 +78,13 @@ def provider(
         typer.echo(f"Cannot start the provider: {err}", err=True)
         raise typer.Exit(1) from err
     if store:  # a write swaps the whole retriever, so one request never mixes two corpora
-        store.on_change = lambda snap: setattr(
-            server, "retriever", SnapshotRetriever(snap, embedder, p.name)
-        )
+
+        def swap(snap):
+            server.retriever = SnapshotRetriever(snap, embedder, p.name)
+            if cached:
+                cached.save()  # the committed write's vectors
+
+        store.on_change = swap
     where = f"{p.host}:{server.server_port}"
     ingest = "ingest on" if store else "read only"
     typer.echo(f"Serving {p.name} on {where}, {ingest} (index {retriever.index_version[:12]})")

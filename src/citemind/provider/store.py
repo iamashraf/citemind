@@ -24,6 +24,7 @@ from citemind.provider.ingest_record import (
     parse_put,
     record_sha256,
     room,
+    span_room,
     to_record,
     tomb_room,
     valid_id,
@@ -52,11 +53,13 @@ class DocumentStore:
         max_document_bytes: int = 262_144,
         max_documents: int = 1000,
         wait: float = WAIT_S,
+        max_total_spans: int = 20_000,
     ):
         self.embedder, self.seed, self.allowed = embedder, seed, allowed_labels
         self.model = embedder.model  # a delete needs no embedder, only the model name
         self.disk = Disk(root, lambda step: self.checkpoint(step))
         self.max_bytes, self.max_documents, self.wait = max_document_bytes, max_documents, wait
+        self.max_total_spans = max_total_spans
         self.max_spans = max_spans(max_document_bytes)  # published in capabilities
         self.on_change: Callable[[Snapshot], None] | None = None  # runs inside the writer lock
         self.checkpoint: Callable[[str], None] = lambda step: None  # a seam for kill tests
@@ -92,7 +95,7 @@ class DocumentStore:
             records = [self.disk.record(i, e) for i, e in live]
         except ValueError, KeyError:
             raise ValueError("the ingest manifest or a stored document is unreadable") from None
-        snap = snapshot_of(records, self.embedder, skipped)
+        snap = snapshot_of(records, self.embedder, skipped, self.max_total_spans)
         if seeded:
             for entry in manifest.values():
                 if entry["state"] == "withdrawn":
@@ -183,6 +186,8 @@ class DocumentStore:
         spans = split_spans(to_record(rec))
         if len(spans) > self.max_spans:  # before any embedding
             raise Rejected(413, "too_many_spans", "text")
+        old = rec["supersedes"]
+        span_room(self.snapshot.spans, {doc_id, *old}, len(spans), self.max_total_spans)
         entry = {k: rec[k] for k in ENTRY_KEYS} | {"record_sha256": sha}
         if repeat and dry_run:
             return repeat, "valid"
@@ -192,7 +197,6 @@ class DocumentStore:
                     self._publish()
             return repeat, "noop"
         vectors = self._embed(doc_id, spans)
-        old = rec["supersedes"]
         with self._writer():
             if repeat := self._current(doc_id, rec, sha):
                 if dry_run:

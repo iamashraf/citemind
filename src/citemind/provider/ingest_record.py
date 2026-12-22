@@ -8,10 +8,11 @@ never replaced.
 import hashlib
 import json
 import re
-from collections.abc import Container
+from collections.abc import Container, Iterable
 from datetime import UTC, date, datetime, timedelta
 
 from citemind.provider.records import DocumentRecord
+from citemind.provider.spans import Span
 
 DOC_ID = re.compile(r"[a-z][a-z0-9-]{0,40}")
 DOC_ID_PATTERN = f"^{DOC_ID.pattern}$"  # anchored: a host may use re.search
@@ -53,6 +54,12 @@ def max_body_bytes(max_document_bytes: int) -> int:
 def max_spans(max_document_bytes: int) -> int:
     """Spans one document may split into: one per 512 bytes, so embed work per PUT is bounded."""
     return max(1, max_document_bytes // SPAN_BYTES)
+
+
+def span_room(held: Iterable[Span], gone: set[str], added: int, cap: int) -> None:
+    """413 when the store, less the documents in gone, plus added spans would pass cap."""
+    if sum(1 for s in held if s.doc_id not in gone) + added > cap:
+        raise Rejected(413, "too_many_spans", "total")
 
 
 def record_sha256(record: dict) -> str:

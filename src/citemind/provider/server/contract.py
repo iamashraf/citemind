@@ -139,6 +139,7 @@ def capabilities(
             "max_documents": lim.max_documents,
             "max_ingest_body_bytes": max_body_bytes(lim.max_document_bytes),
             "max_spans_per_document": max_spans(lim.max_document_bytes),
+            "max_total_spans": lim.max_total_spans,
             "document_id_pattern": DOC_ID_PATTERN,
             "reserved_ids": list(RESERVED),
         }
