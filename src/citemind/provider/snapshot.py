@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -98,12 +99,19 @@ def embed_spans(
     known: Mapping[str, np.ndarray] | None = None,
     timeout: float | None = None,
 ) -> np.ndarray:
-    """One unit row per span. A span whose embed_text is in known costs no call."""
+    """One unit row per span. A span whose embed_text is in known costs no call.
+
+    timeout is one budget for all the batches, not one per batch: TimeoutError when it is spent.
+    """
     known = known or {}
     todo = list(dict.fromkeys(s.embed_text for s in spans if s.embed_text not in known))
-    rows = [
-        v for i in range(0, len(todo), BATCH) for v in embedder.embed(todo[i : i + BATCH], timeout)
-    ]
+    end = None if timeout is None else time.monotonic() + timeout
+    rows = []
+    for i in range(0, len(todo), BATCH):
+        left = None if end is None else end - time.monotonic()
+        if left is not None and left <= 0:
+            raise TimeoutError
+        rows += embedder.embed(todo[i : i + BATCH], left)
     fresh = dict(zip(todo, _unit(np.array(rows, dtype=np.float32)) if rows else [], strict=True))
     found = [known[s.embed_text] if s.embed_text in known else fresh[s.embed_text] for s in spans]
     return np.stack(found) if found else np.zeros((0, 0), np.float32)

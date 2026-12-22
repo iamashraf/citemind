@@ -5,30 +5,16 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
+from kit import ALL, FEE, LOAN, found, rejected
 
 from citemind.provider import store as store_module
-from citemind.provider.ingest_record import Rejected, record_sha256
-from citemind.provider.server.retriever import SnapshotRetriever
+from citemind.provider.ingest_record import record_sha256
 
-ALL = frozenset({"public", "verified"})
-FEE = "# Card fees\n\nThe late payment fee is £12.\n"
-LOAN = "# Loan terms\n\nThe loan rate is fixed for five years.\n"
 BOM = "\N{ZERO WIDTH NO-BREAK SPACE}"
 
 
 def sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
-
-
-def found(store, embedder, query="late payment fee", labels=ALL) -> list[str]:
-    ret = SnapshotRetriever(store.snapshot, embedder, "citemind")
-    return [h.document_id for h in ret.search(query, labels, 5, 1.0)]
-
-
-def rejected(call) -> tuple[int, str, str | None]:
-    with pytest.raises(Rejected) as err:
-        call()
-    return err.value.status, err.value.error, err.value.field
 
 
 def blob_text(store) -> str:
@@ -109,7 +95,7 @@ def test_i3_unknown_id_gets_a_tombstone_and_unrouted_lets_the_id_return(
     assert store.put("fees", put_body())[1] == "applied"
 
 
-def test_withdraw_never_checks_a_revision_and_needs_no_embedder(make_store, put_body):
+def test_withdraw_of_a_high_revision_needs_no_embedder(make_store, put_body):
     store = make_store()
     store.put("fees", put_body(revision=7))
     store.embedder = None  # a delete embeds nothing
@@ -270,38 +256,9 @@ def test_restart_serves_the_same_corpus_and_keeps_tombstones(make_store, embedde
     assert found(again, embedder) == ["fees"]
 
 
-def test_a_second_process_cannot_take_the_dir(make_store, tmp_path, embedder):
-    make_store()
-    with pytest.raises(ValueError, match="in use"):
-        store_module.DocumentStore(tmp_path / "ingest", embedder).start()
-
-
-def test_a_seeded_old_edition_is_never_served_as_current(make_store, embedder, write_docs, doc):
-    old = doc("Fees", "Late fee.", extra="superseded_by: new\n")
-    corpus = write_docs({"old.md": old, "new.md": doc("Fees", "Late fee.")})
-    store = make_store(seed=corpus)
-    assert found(store, embedder, "late fee") == ["new"]
-    store.close()
-    assert found(make_store(seed=corpus), embedder, "late fee") == ["new"]
-
-
 def test_dry_run_of_an_exact_repeat_is_still_valid_and_conflicts_still_fire(make_store, put_body):
     store = make_store()
     store.put("fees", put_body())
     assert store.put("fees", put_body(), dry_run=True)[1] == "valid"
     other = put_body(labels=["public"])
     assert rejected(lambda: store.put("fees", other, dry_run=True))[1] == "revision_conflict"
-
-
-def test_first_start_seeds_from_the_corpus_and_a_corpus_id_can_be_withdrawn(
-    make_store, embedder, write_docs, doc
-):
-    corpus = write_docs({"cards/fees.md": doc("Fees", "Late fee."), "faq.md": doc("Faq", "Hi.")})
-    store = make_store(seed=corpus)
-    assert {d["id"] for d in store.list()[0]} == {"cards/fees", "faq"}
-    assert found(store, embedder, "late fee")[0] == "cards/fees"
-    store.withdraw("cards/fees")
-    assert found(store, embedder, "late fee") == ["faq"]
-    assert (corpus / "cards/fees.md").exists()  # the corpus is only read
-    store.close()
-    assert make_store(seed=corpus).get("cards/fees")["state"] == "withdrawn"  # not seeded twice

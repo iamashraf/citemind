@@ -65,3 +65,5 @@ def provider(
         server.serve_forever()
     except KeyboardInterrupt:
         server.server_close()
+        if store:
+            store.close()

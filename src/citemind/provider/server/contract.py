@@ -5,12 +5,28 @@ from dataclasses import dataclass
 from importlib.metadata import version
 
 from citemind.config import Limits, Provider
-from citemind.provider.ingest_record import DOC_ID_PATTERN, RESERVED, max_body_bytes
+from citemind.provider.ingest_record import (
+    DOC_ID_PATTERN,
+    MAX_LABELS,
+    RESERVED,
+    max_body_bytes,
+    max_spans,
+)
 
 CONTRACT = "0.3"
 RETRY_MS = 1000
 RETRY_AFTER = {"Retry-After": str(RETRY_MS // 1000)}  # on every 429 and 503
-MAX_LABELS, MAX_LABEL_CHARS = 32, 64
+MAX_LABEL_CHARS = 64
+
+
+PRE_ROUTE_ERRORS = {  # for errors raised before a route runs, so they too use the JSON schema
+    400: "invalid",
+    408: "timeout",
+    414: "uri_too_long",
+    431: "headers_too_large",
+    501: "not_implemented",
+    505: "http_version",
+}
 
 
 class Invalid(Exception):
@@ -122,6 +138,7 @@ def capabilities(
             "max_document_bytes": lim.max_document_bytes,
             "max_documents": lim.max_documents,
             "max_ingest_body_bytes": max_body_bytes(lim.max_document_bytes),
+            "max_spans_per_document": max_spans(lim.max_document_bytes),
             "document_id_pattern": DOC_ID_PATTERN,
             "reserved_ids": list(RESERVED),
         }

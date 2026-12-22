@@ -1,15 +1,17 @@
 """mutual TLS: client identity (URI SAN) check and in-place certificate reload."""
 
+import contextlib
 import os
 import shutil
 import socket
 import ssl
+import time
 from dataclasses import replace
 
 import pytest
 
 from citemind.config import Tls
-from citemind.provider.server import auth, http
+from citemind.provider.server import auth, guard, http
 
 from .conftest import SYNAPSE, TOKEN, Client
 from .pki import Authority
@@ -217,3 +219,20 @@ def test_i1_mutual_tls_ingest_needs_a_separate_write_identity(
         c = replace(cfg, tls=tls, write_allowed_san=san)
         with pytest.raises(ValueError, match="write_allowed_san"):
             http.make_server(c, retriever, TOKEN, reloader, store, WRITE)
+
+
+def test_m4_silent_tls_sockets_are_cut_and_do_not_starve_a_caller(serve, tls, pki, monkeypatch):
+    monkeypatch.setattr(guard, "FIRST_READ_S", 0.4)
+    srv = serve({"tls": tls}, reloader=auth.TlsReloader(tls), max_connections=4)
+    stalled = [socket.create_connection(("127.0.0.1", srv.server_port)) for _ in range(4)]
+    time.sleep(0.2)
+    assert srv.conns.peers == {"127.0.0.1": 2}  # no ClientHello: two held, two shed at accept
+    time.sleep(0.8)  # the held ones are cut by the first-read timer
+    assert get(srv, client_context(pki, pki["synapse"]))[0] == 200
+    for sock in stalled:
+        sock.settimeout(2)
+        with contextlib.suppress(ConnectionResetError):
+            assert sock.recv(1) == b""
+        sock.close()
+    assert srv.conns.take("other")  # room is left for other peers
+    srv.conns.release("other")

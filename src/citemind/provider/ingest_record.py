@@ -1,18 +1,20 @@
 """What a PUT body means: validation, the record and its hash. Pure functions, no files.
 
 Ids: a PUT id is one Synapse id, [a-z][a-z0-9-]{0,40}, a strict subset of the contract path
-pattern. Corpus ids with a folder, such as cards/fees, can be read and withdrawn, never replaced.
+pattern. Corpus ids with a folder, such as cards/fees, can be read, withdrawn and superseded,
+never replaced.
 """
 
 import hashlib
 import json
 import re
+from collections.abc import Container
 from datetime import UTC, date, datetime, timedelta
 
 from citemind.provider.records import DocumentRecord
 
 DOC_ID = re.compile(r"[a-z][a-z0-9-]{0,40}")
-DOC_ID_PATTERN = DOC_ID.pattern
+DOC_ID_PATTERN = f"^{DOC_ID.pattern}$"  # anchored: a host may use re.search
 RESERVED = ("index", "log", "readme")
 LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")  # one shape: nothing hides by a stray space
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -21,6 +23,7 @@ RELATED = "\n# Related\n\n"
 BOM = "\N{ZERO WIDTH NO-BREAK SPACE}"
 MAX_LABELS, MAX_SUPERSEDES = 32, 16
 MAX_TAGS, MAX_TAG_CHARS, MAX_TEXT_FIELD = 32, 64, 256
+SPAN_BYTES = 512
 BODY_SLACK = 16 * 1024  # the JSON around the text
 JSON_ESCAPE = 6  # a control character in ASCII-escaped JSON is six bytes
 HASHED = ("id", "text", "labels", "effective_date", "tags", "approved_by", "source", "supersedes")
@@ -47,6 +50,11 @@ def max_body_bytes(max_document_bytes: int) -> int:
     return max_document_bytes * JSON_ESCAPE + BODY_SLACK
 
 
+def max_spans(max_document_bytes: int) -> int:
+    """Spans one document may split into: one per 512 bytes, so embed work per PUT is bounded."""
+    return max(1, max_document_bytes // SPAN_BYTES)
+
+
 def record_sha256(record: dict) -> str:
     """sha256 of the canonical JSON (sorted keys, no spaces, UTF-8, no ASCII escapes) of the
     hashed fields. Absent, null, empty-string and empty-list optionals are left out. Not the
@@ -67,11 +75,11 @@ def _clean(value: object) -> bool:
     return True
 
 
-def _ids(body: dict, own: str) -> list[str]:
+def _ids(body: dict, own: str, known: Container[str]) -> list[str]:
     found = body.get("supersedes", [])
     if not isinstance(found, list) or len(found) > MAX_SUPERSEDES or own in found:
         raise invalid("supersedes")
-    if not all(_clean(i) and valid_id(i) for i in found):
+    if not all(_clean(i) and (valid_id(i) or i in known) for i in found):  # corpus ids too
         raise invalid("supersedes")
     return sorted(set(found))
 
@@ -88,8 +96,17 @@ def _tags(body: dict) -> list[str]:
     return sorted(set(tags))
 
 
-def parse_put(doc_id: str, body: object, allowed: frozenset[str] | None, max_bytes: int) -> dict:
-    """The record a PUT body describes, or Rejected. Unknown fields are ignored (B1)."""
+def parse_put(
+    doc_id: str,
+    body: object,
+    allowed: frozenset[str] | None,
+    max_bytes: int,
+    known: Container[str] = (),
+) -> dict:
+    """The record a PUT body describes, or Rejected. Unknown fields are ignored (B1).
+
+    known: ids the store holds, so supersedes may name a corpus id such as cards/fees.
+    """
     if not valid_id(doc_id):
         raise invalid("id")
     if not isinstance(body, dict):
@@ -128,7 +145,7 @@ def parse_put(doc_id: str, body: object, allowed: frozenset[str] | None, max_byt
         extras[key] = body.get(key, "")
         if not _clean(extras[key]) or len(extras[key]) > MAX_TEXT_FIELD:
             raise invalid(key)
-    tags, supersedes = _tags(body), _ids(body, doc_id)
+    tags, supersedes = _tags(body), _ids(body, doc_id, known)
     content = hashlib.sha256(raw).hexdigest()
     if body.get("content_sha256") != content:
         raise Rejected(422, "sha_mismatch", "content_sha256")

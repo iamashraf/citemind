@@ -1,5 +1,7 @@
 """citemind provider with provider.write_token_file set: the store is wired, ingest is on."""
 
+from pathlib import Path
+
 import yaml
 from typer.testing import CliRunner
 
@@ -8,8 +10,7 @@ from citemind.provider.server import http
 
 
 def config(tmp_path, **provider):
-    with open("config.yaml") as f:
-        raw = yaml.safe_load(f)
+    raw = yaml.safe_load((Path(__file__).parents[3] / "config.yaml").read_text())
     (tmp_path / "corpus").mkdir(exist_ok=True)
     (tmp_path / "read").write_text("read-token")
     (tmp_path / "write").write_text("write-token")

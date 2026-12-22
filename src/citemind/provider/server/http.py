@@ -17,6 +17,7 @@ from typing import cast
 from citemind.config import Provider
 from citemind.provider.server import auth, documents
 from citemind.provider.server.contract import (
+    PRE_ROUTE_ERRORS,
     RETRY_AFTER,
     Invalid,
     Unsupported,
@@ -25,19 +26,12 @@ from citemind.provider.server.contract import (
     validate,
 )
 from citemind.provider.server.ground import Retriever, ground
+from citemind.provider.server.guard import Connections, FirstReadGuard
 from citemind.provider.store import DocumentStore
 
 log = logging.getLogger("citemind.provider")
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
 _TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}")
-_ERROR_CODES = {  # for errors raised before a route runs, so they too use the JSON schema
-    400: "invalid",
-    408: "timeout",
-    414: "uri_too_long",
-    431: "headers_too_large",
-    501: "not_implemented",
-    505: "http_version",
-}
 NAME = re.compile(r"[a-z][a-z0-9_-]{0,19}")  # keeps "name:id@date#sN" under Synapse's 200 chars
 ROUTES = {
     ("POST", "/v1/ground"): "ground",
@@ -47,7 +41,7 @@ ROUTES = {
 }
 
 
-class Handler(BaseHTTPRequestHandler):
+class Handler(FirstReadGuard, BaseHTTPRequestHandler):
     timeout = 10  # a stalled client frees its thread
     server_version = "citemind"
     sys_version = ""
@@ -55,6 +49,7 @@ class Handler(BaseHTTPRequestHandler):
     received: float
     request_id: str
     trace: str = "-"
+    body_read = False
 
     @property
     def srv(self) -> _Server:
@@ -62,11 +57,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def setup(self) -> None:
         self.received = time.monotonic()  # the host's clock includes the TLS handshake
-        if self.srv.reloader:  # the handshake runs in the request thread: a stalled peer cannot
-            self.request.settimeout(self.timeout)  # block accept, and a failure reaches no route
-            self.request.do_handshake()
-            self.peer_cert = self.request.getpeercert() or {}
-        super().setup()
+        self._arm()
+        try:
+            if self.srv.reloader:  # the handshake runs in the request thread: a stalled peer
+                self.request.settimeout(self.timeout)  # cannot block accept, and a failure
+                self.request.do_handshake()  # reaches no route
+                self.peer_cert = self.request.getpeercert() or {}
+            super().setup()
+        except BaseException:
+            self._disarm()
+            raise
 
     def log_message(self, format, *args) -> None:
         """Silent: the default writes the request line, and error lines can echo input."""
@@ -75,7 +75,11 @@ class Handler(BaseHTTPRequestHandler):
         """Replaces the HTML page the base class writes, which echoes request input."""
         self.close_connection = True
         self.request_id = getattr(self, "request_id", None) or uuid.uuid4().hex
-        self._fail(code, _ERROR_CODES.get(code, "invalid"))
+        self._fail(code, PRE_ROUTE_ERRORS.get(code, "invalid"))
+
+    def _unread(self) -> bool:
+        head = getattr(self, "headers", None)  # absent when the request line was refused
+        return bool(head) and not self.body_read and head.get("Content-Length", "0") != "0"
 
     def _send(self, status: int, payload: dict, headers: dict | None = None) -> int:
         body = json.dumps(payload).encode()
@@ -83,11 +87,14 @@ class Handler(BaseHTTPRequestHandler):
         for key, value in {"Content-Type": "application/json", **(headers or {})}.items():
             self.send_header(key, value)
         self.send_header("Content-Length", str(len(body)))
+        if status >= 400 and self._unread():
+            self.send_header("Connection", "close")  # the unread body is not the next request
         self.end_headers()
         self.wfile.write(body)
         return status
 
-    def _fail(self, status: int, code: str, field: str | None = None) -> int:
+    def _fail(self, status: int, code: str, field: str | None = None, close: bool = False) -> int:
+        self.close_connection = self.close_connection or close
         retry = RETRY_AFTER if status in (429, 503) else None
         return self._send(status, error_body(code, field, self.request_id), retry)
 
@@ -99,9 +106,11 @@ class Handler(BaseHTTPRequestHandler):
             raise Invalid("body")
         if int(length) > limit:  # refused before the body is read
             raise Invalid("too_large")
+        raw = self.rfile.read(int(length))
+        self.body_read = True
         try:
-            return json.loads(self.rfile.read(int(length)).decode("utf-8"))  # not UTF-16/32
-        except ValueError:  # includes bad UTF-8
+            return json.loads(raw.decode("utf-8"))  # not UTF-16/32
+        except ValueError, RecursionError:  # includes bad UTF-8 and a body nested too deep
             raise Invalid("body") from None
 
     def _ground(self) -> int:
@@ -155,15 +164,15 @@ class Handler(BaseHTTPRequestHandler):
         allowed = [m for m, p in ROUTES if p == path]
         if not allowed:
             return self._fail(404, "not_found")
+        if path.startswith("/v1/") and (
+            denied := self._denied(self.srv.token, self.srv.cfg.allowed_san)
+        ):
+            return denied  # credentials first, so a stranger learns no more than a 401
         if self.command not in allowed:
             return self._send(
                 405, error_body("method_not_allowed", request_id=self.request_id),
                 {"Allow": ", ".join(allowed)},
             )  # fmt: skip
-        if path.startswith("/v1/") and (
-            denied := self._denied(self.srv.token, self.srv.cfg.allowed_san)
-        ):
-            return denied
         match ROUTES[self.command, path]:
             case "ground":
                 return self._ground()
@@ -179,10 +188,13 @@ class Handler(BaseHTTPRequestHandler):
     def _handle(self) -> None:
         start = self.received
         self.request_id = uuid.uuid4().hex
+        self.body_read = False
         match = _TRACEPARENT.fullmatch(self.headers.get("traceparent", ""))
         self.trace = match[1] if match else "-"
         try:
             status = self._route()
+        except TimeoutError:  # the body did not arrive in time
+            status = self._fail(408, "timeout", close=True)
         except Exception as err:  # a bug must not drop the connection without a body
             log.error("request failed: %s", type(err).__name__)
             status = self._fail(500, "internal")
@@ -208,23 +220,26 @@ class _Server(ThreadingHTTPServer):
     retriever: Retriever  # replaced by one assignment, so a request reads one corpus
     reloader: auth.TlsReloader | None
     slots: threading.BoundedSemaphore  # ground requests in flight
-    conns: (
-        threading.BoundedSemaphore
-    )  # open connections: a stalled peer holds one, not a thread pool
+    conns: Connections  # open connections: a stalled peer holds one, not a thread pool
     store: DocumentStore | None  # None: ingest is off
     write_token: str | None
 
     def process_request(self, request, client_address) -> None:
-        if not self.conns.acquire(blocking=False):  # shed at accept time, never block the loop
+        peer = client_address[0]
+        if not self.conns.take(peer):  # shed at accept time, never block the loop
             self.shutdown_request(request)
             return
-        super().process_request(request, client_address)
+        try:
+            super().process_request(request, client_address)
+        except BaseException:  # the thread did not start: the slot would leak
+            self.conns.release(peer)
+            raise
 
     def process_request_thread(self, request, client_address) -> None:
         try:
             super().process_request_thread(request, client_address)
         finally:
-            self.conns.release()
+            self.conns.release(client_address[0])
 
     def get_request(self):
         conn, addr = self.socket.accept()
@@ -247,9 +262,7 @@ def make_server(
     write_token: str | None = None,
 ) -> ThreadingHTTPServer:
     """Refuses to start without a gate, a token, and (over TLS) a client identity.
-
-    Ingest is on only with a store and a write token, which must differ from the read token.
-    """
+    Ingest is on only with a store and a write token that differs from the read token."""
     if cfg.min_score is None:
         raise ValueError("provider.min_score is unset: measure it on the tune set")
     if not NAME.fullmatch(cfg.name):
@@ -280,6 +293,6 @@ def make_server(
     server = _Server((cfg.host, cfg.port), Handler)
     server.cfg, server.token, server.retriever, server.reloader = cfg, token, retriever, reloader
     server.store, server.write_token = store, write_token or None
-    server.conns = threading.BoundedSemaphore(cfg.limits.max_connections)
+    server.conns = Connections(cfg.limits.max_connections)
     server.slots = threading.BoundedSemaphore(cfg.limits.max_concurrency)
     return server

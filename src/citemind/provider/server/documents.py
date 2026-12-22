@@ -58,6 +58,14 @@ def _listing(store: DocumentStore, args: dict) -> tuple[int, dict]:
     return 200, {"documents": found, **({"next": nxt} if nxt else {})}
 
 
+def _dry_run(args: dict) -> bool:
+    """Only true/1 or false/0: anything else must not fall through to a real write."""
+    raw = args.get("dry_run", ["false"])[0].lower()
+    if raw not in ("true", "1", "false", "0"):
+        raise Rejected(422, "invalid", "dry_run")
+    return raw in ("true", "1")
+
+
 def _write(
     ex: Exchange, store: DocumentStore, doc_id: str, args: dict, seen: dict
 ) -> tuple[int, dict]:
@@ -65,12 +73,13 @@ def _write(
     if ex.command == "PUT":
         body = ex._read_json(store.max_body)
         if isinstance(body, dict):
-            seen["revision"] = body["revision"] if type(body.get("revision")) is int else 1
+            rev = body.get("revision", 1)
+            seen["revision"] = rev if type(rev) is int and rev >= 1 else "-"
             seen["labels"] = len(body["labels"]) if isinstance(body.get("labels"), list) else 0
             seen["supersedes"] = (
                 len(body["supersedes"]) if isinstance(body.get("supersedes"), list) else 0
             )
-        dry = args.get("dry_run", [""])[0] in ("true", "1")
+        dry = _dry_run(args)
         state, result = store.put(doc_id, body, dry_run=dry)
         op = "dry_run" if dry else "put"
     else:
@@ -89,13 +98,15 @@ def serve(ex: Exchange, store: DocumentStore, path: str, query: str) -> int:
     if doc_id == "":
         return ex._fail(404, "not_found")
     allowed = ("GET",) if doc_id is None else ("GET", "PUT", "DELETE")
-    if ex.command not in allowed:
-        return ex._send(405, {"error": "method_not_allowed"}, {"Allow": ", ".join(allowed)})
-    if (denied := ex._write_denied()) is not None:
-        return denied
-    args = parse_qs(query)
     length = str(ex.headers.get("Content-Length", ""))
     seen: dict = {"bytes": int(length) if length.isascii() and length.isdigit() else 0}
+    if (denied := ex._write_denied()) is not None:  # credentials first: a stranger learns nothing
+        audit(ex, ex.command.lower(), "-", result="unauthorized" if denied == 401 else "forbidden")
+        return denied
+    if ex.command not in allowed:
+        return ex._send(405, {"error": "method_not_allowed"}, {"Allow": ", ".join(allowed)})
+    args = parse_qs(query)
+    op = "dry_run" if args.get("dry_run", [""])[0].lower() in ("true", "1") else ex.command.lower()
     try:
         if doc_id is None:
             return ex._send(*_listing(store, args))
@@ -114,7 +125,7 @@ def serve(ex: Exchange, store: DocumentStore, path: str, query: str) -> int:
         result = err.error
         out = (err.status, err.error, err.field)
     except Exception:  # a bug is a 500 for the caller, but still leaves an audit line
-        audit(ex, ex.command.lower(), doc_id or "-", result="error", **seen)
+        audit(ex, op, doc_id or "-", result="error", **seen)
         raise
-    audit(ex, ex.command.lower(), doc_id or "-", result=result, **seen)
+    audit(ex, op, doc_id or "-", result=result, **seen)
     return ex._fail(*out)

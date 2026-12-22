@@ -5,6 +5,7 @@ only for spans that changed. A new Snapshot is built beside the live one and swa
 assignment, so a reader sees one revision of a document, never two.
 """
 
+import logging
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -19,6 +20,7 @@ from citemind.provider.ingest_record import (
     Rejected,
     invalid,
     max_body_bytes,
+    max_spans,
     parse_put,
     record_sha256,
     to_record,
@@ -26,24 +28,17 @@ from citemind.provider.ingest_record import (
 )
 from citemind.provider.snapshot import Snapshot, derive, embed_spans, snapshot_of
 from citemind.provider.spans import Span, split_spans
-from citemind.provider.store_disk import Disk, stamp
+from citemind.provider.store_disk import Disk, stamp, tombstone
 
+log = logging.getLogger("citemind.provider")
 WAIT_S = 10.0  # how long a write waits for the lock before 503 busy
-EMBED_TIMEOUT_S = 30.0
+EMBED_TIMEOUT_S = 30.0  # one deadline for all the embedding of one PUT
+WRITE_EMBEDS = 2  # PUTs that may embed at once: their own slots, never the ground path's
+TOMBSTONES_PER_DOCUMENT = 10  # tombstones kept, per allowed document
 PAGE = 100
 REASONS = ("withdrawn", "unrouted")
 ENTRY_KEYS = ("revision", "content_sha256", "labels", "effective_date", "tags", "supersedes")
 BLOB_KEYS = ("id", "text", "labels", "effective_date", "tags", "approved_by", "source")
-
-
-def _tombstone(entry: dict | None, now: str, version: str) -> dict:
-    """Final. An id that is already withdrawn keeps its first withdrawal."""
-    if entry and entry["state"] == "withdrawn":
-        return entry
-    return {
-        "revision": entry["revision"] if entry else 0, "state": "withdrawn",
-        "withdrawn_at": now, "updated_at": now, "withdrawn_index_version": version,
-    }  # fmt: skip
 
 
 class DocumentStore:
@@ -61,11 +56,21 @@ class DocumentStore:
         self.model = embedder.model  # a delete needs no embedder, only the model name
         self.disk = Disk(root, lambda step: self.checkpoint(step))
         self.max_bytes, self.max_documents, self.wait = max_document_bytes, max_documents, wait
-        self.snapshot: Snapshot  # set by start(), replaced by one assignment per write
+        self.max_spans = max_spans(max_document_bytes)  # published in capabilities
         self.on_change: Callable[[Snapshot], None] | None = None  # runs inside the writer lock
         self.checkpoint: Callable[[str], None] = lambda step: None  # a seam for kill tests
-        self._manifest: dict[str, dict] = {}  # replaced, never edited
+        self._view: tuple[dict[str, dict], Snapshot]  # (manifest, snapshot): one assignment
+        self._published: Snapshot | None = None  # the snapshot on_change last accepted
         self._mutex = threading.Lock()
+        self._embeds = threading.BoundedSemaphore(WRITE_EMBEDS)
+
+    @property
+    def snapshot(self) -> Snapshot:
+        return self._view[1]
+
+    @property
+    def _manifest(self) -> dict[str, dict]:
+        return self._view[0]
 
     @property
     def max_body(self) -> int:
@@ -74,37 +79,48 @@ class DocumentStore:
     def start(self) -> Snapshot:
         """Take the dir, seed once from the corpus, build the snapshot from the manifest."""
         manifest = self.disk.open()
+        seeded, skipped = manifest is None, []
+        if manifest is None:
+            try:
+                manifest, skipped = self.disk.seed(self.seed)
+            except ValueError:  # no corpus dir: nothing was stored
+                self.disk.close()
+                raise
         try:
-            self._manifest = self.disk.seed(self.seed) if manifest is None else manifest
-            records = [
-                self.disk.record(i, e)
-                for i, e in sorted(self._manifest.items())
-                if e["state"] == "indexed"
-            ]
+            live = ((i, e) for i, e in sorted(manifest.items()) if e["state"] == "indexed")
+            records = [self.disk.record(i, e) for i, e in live]
         except ValueError, KeyError:
             raise ValueError("the ingest manifest or a stored document is unreadable") from None
-        self.snapshot = snapshot_of(records, self.embedder)
-        self.disk.gc(self._manifest)
-        return self.snapshot
+        snap = snapshot_of(records, self.embedder, skipped)
+        if seeded:
+            for entry in manifest.values():
+                if entry["state"] == "withdrawn":
+                    entry["withdrawn_index_version"] = snap.index_version
+            self.disk.save(manifest)
+        self._view, self._published = (manifest, snap), snap
+        self.disk.gc(manifest)
+        return snap
 
     def close(self) -> None:
         self.disk.close()
 
     # -- reads ------------------------------------------------------------------------------
 
-    def _state(self, doc_id: str, entry: dict) -> dict:
+    @staticmethod
+    def _state(doc_id: str, entry: dict, version: str) -> dict:
         shown = {k: v for k, v in entry.items() if k != "blob"}
-        return {"id": doc_id, **shown, "index_version": self.snapshot.index_version}
+        return {"id": doc_id, **shown, "index_version": version}
 
     def get(self, doc_id: str) -> dict | None:
-        entry = self._manifest.get(doc_id)
-        return self._state(doc_id, entry) if entry else None
+        manifest, snap = self._view  # read once: a write swaps both together
+        entry = manifest.get(doc_id)
+        return self._state(doc_id, entry, snap.index_version) if entry else None
 
     def list(
         self, cursor: str = "", state: str = "", since: datetime | None = None
     ) -> tuple[list[dict], str | None]:
         """Ids after cursor in order, optionally one state, or updated at or after since."""
-        manifest = self._manifest
+        manifest, snap = self._view
         ids = sorted(
             i for i, e in manifest.items()
             if i > cursor
@@ -112,7 +128,8 @@ class DocumentStore:
             and (since is None or datetime.fromisoformat(e["updated_at"]) >= since)
         )  # fmt: skip
         page = ids[:PAGE]
-        return [self._state(i, manifest[i]) for i in page], (page[-1] if len(ids) > PAGE else None)
+        shown = [self._state(i, manifest[i], snap.index_version) for i in page]
+        return shown, (page[-1] if len(ids) > PAGE else None)
 
     # -- writes -----------------------------------------------------------------------------
 
@@ -127,7 +144,8 @@ class DocumentStore:
 
     def _current(self, doc_id: str, rec: dict, sha: str) -> dict | None:
         """The state to return for an exact repeat, None to apply, or Rejected (409)."""
-        entry = self._manifest.get(doc_id)
+        manifest, snap = self._view
+        entry = manifest.get(doc_id)
         if entry and entry["state"] == "withdrawn":
             raise Rejected(409, "withdrawn")  # a tombstone is final, whatever the revision
         if entry and rec["revision"] < entry["revision"]:
@@ -135,23 +153,33 @@ class DocumentStore:
         if entry and rec["revision"] == entry["revision"]:
             if entry["record_sha256"] != sha:
                 raise Rejected(409, "revision_conflict")
-            return self._state(doc_id, entry)
+            return self._state(doc_id, entry, snap.index_version)
         return None
 
     def _room(self, doc_id: str, old: list[str]) -> None:
         live = {i for i, e in self._manifest.items() if e["state"] == "indexed"}
         if len((live - set(old)) | {doc_id}) > self.max_documents:
             raise Rejected(413, "too_large", "documents")
+        self._tomb_room(set(old))
+
+    def _tomb_room(self, new: set[str]) -> None:
+        gone = {i for i, e in self._manifest.items() if e["state"] == "withdrawn"}
+        if len(gone | new) > TOMBSTONES_PER_DOCUMENT * self.max_documents:
+            raise Rejected(413, "too_large", "documents")  # tombstones are final: capped
 
     def _embed(self, doc_id: str, spans: list[Span]) -> np.ndarray:
         snap = self.snapshot
         known = {
             s.embed_text: snap.vectors[i] for i, s in enumerate(snap.spans) if s.doc_id == doc_id
         }
+        if not self._embeds.acquire(blocking=False):
+            raise Rejected(503, "busy")  # ground keeps the embedder: writes wait their turn
         try:
             return embed_spans(spans, self.embedder, known, EMBED_TIMEOUT_S)
         except httpx.HTTPError, OSError, TimeoutError:
             raise Rejected(503, "unavailable") from None  # the live snapshot is untouched
+        finally:
+            self._embeds.release()
 
     def put(self, doc_id: str, body: object, dry_run: bool = False) -> tuple[dict, str]:
         """Apply one edition: (state, "applied" | "noop" | "valid"), or raise Rejected.
@@ -159,27 +187,33 @@ class DocumentStore:
         supersedes withdraws the named ids in the same commit. A dry run runs every check and
         splits the spans, but does not embed and stores nothing.
         """
-        rec = parse_put(doc_id, body, self.allowed, self.max_bytes)
+        rec = parse_put(doc_id, body, self.allowed, self.max_bytes, self._manifest)
         sha = record_sha256(rec)
         repeat = self._current(doc_id, rec, sha)  # no lock, no embed: a repeat is cheap
         spans = split_spans(to_record(rec))
+        if len(spans) > self.max_spans:  # before any embedding
+            raise Rejected(413, "too_many_spans", "text")
         entry = {k: rec[k] for k in ENTRY_KEYS} | {"record_sha256": sha}
         if dry_run:
             self._room(doc_id, rec["supersedes"])
-            return self._state(doc_id, entry), "valid"
+            return self._state(doc_id, entry, self.snapshot.index_version), "valid"
         if repeat:
+            if self._published is not self.snapshot:  # an earlier on_change failed: retry it
+                with self._writer():
+                    self._publish()
             return repeat, "noop"
         vectors = self._embed(doc_id, spans)
         old = rec["supersedes"]
         with self._writer():
             if repeat := self._current(doc_id, rec, sha):
+                self._publish()
                 return repeat, "noop"
             self._room(doc_id, old)
 
             def edit(m: dict, version: str) -> None:
                 now = stamp()
                 for each in old:
-                    m[each] = _tombstone(m.get(each), now, version)
+                    m[each] = tombstone(m.get(each), now, version)
                 m[doc_id] = entry | {
                     "state": "indexed", "updated_at": now, "applied_index_version": version,
                     "blob": f"{sha}.json",
@@ -187,7 +221,7 @@ class DocumentStore:
 
             blob = (f"{sha}.json", {k: rec[k] for k in BLOB_KEYS})
             self._commit(edit, {doc_id, *old}, spans, vectors, blob)
-            return self._state(doc_id, self._manifest[doc_id]), "applied"
+            return self._now(doc_id), "applied"
 
     def withdraw(self, doc_id: str, reason: str = "withdrawn") -> tuple[dict, str]:
         """Unconditional, never checks a revision, safe to repeat. An unknown id gets a tombstone.
@@ -199,23 +233,36 @@ class DocumentStore:
         if not valid_id(doc_id) and doc_id not in self._manifest:  # corpus ids may be withdrawn
             raise invalid("id")
         with self._writer():
+            self._publish()
             entry = self._manifest.get(doc_id)
             if entry and entry["state"] == "withdrawn":
-                return self._state(doc_id, entry), "noop"
+                return self._now(doc_id), "noop"
             gone = {"id": doc_id, "revision": 0, "state": "unrouted"}
+            if reason == "withdrawn":
+                self._tomb_room({doc_id})
 
             def edit(m: dict, version: str) -> None:
                 if reason == "unrouted":
                     m.pop(doc_id, None)
                 else:
-                    m[doc_id] = _tombstone(entry, stamp(), version)
+                    m[doc_id] = tombstone(entry, stamp(), version)
 
             if reason == "unrouted" and entry is None:
                 return {**gone, "index_version": self.snapshot.index_version}, "noop"
             self._commit(edit, {doc_id})
             if reason == "unrouted":
                 return {**gone, "index_version": self.snapshot.index_version}, "applied"
-            return self._state(doc_id, self._manifest[doc_id]), "applied"
+            return self._now(doc_id), "applied"
+
+    def _now(self, doc_id: str) -> dict:
+        manifest, snap = self._view
+        return self._state(doc_id, manifest[doc_id], snap.index_version)
+
+    def _publish(self) -> None:
+        """Hand the live snapshot to on_change. Called under the writer lock."""
+        if self.on_change and self._published is not self.snapshot:
+            self.on_change(self.snapshot)
+        self._published = self.snapshot
 
     def _commit(
         self,
@@ -239,8 +286,11 @@ class DocumentStore:
                 self.disk.drop_blob(blob[0])
             raise Rejected(503, "unavailable") from None
         self.checkpoint("commit")  # from here the disk says new: never roll back
-        self._manifest, self.snapshot = manifest, snap  # the swap
-        if self.on_change:
-            self.on_change(snap)
+        self._view = (manifest, snap)  # the swap
+        try:
+            self._publish()
+        except Exception as err:  # committed: a repeat of this write calls on_change again
+            log.error("on_change failed: %s", type(err).__name__)
+            raise Rejected(503, "unavailable") from None
         self.checkpoint("swap")
         self.disk.gc(manifest)

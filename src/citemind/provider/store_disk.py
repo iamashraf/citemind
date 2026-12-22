@@ -3,6 +3,11 @@
 A write stores its blob, then replaces manifest.json atomically: that rename is the commit.
 Before it the old manifest and every blob it names are intact, after it the new ones are, so a
 kill at any step leaves a dir that loads. open() sweeps what a kill left behind.
+
+Every file is written beside as *.tmp, fsynced, then renamed, and a blob that already exists is
+never written again. Seed: a corpus document with superseded_by is stored as a final tombstone
+(an old edition is withdrawn for good, I4), so a host PUT of that id is 409 withdrawn. Seeded
+documents are revision 0, so a host's first PUT (revision 1 or more) applies.
 """
 
 import contextlib
@@ -13,20 +18,37 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from citemind.provider.ingest_record import record_sha256
+from citemind.provider.ingest_record import RESERVED, record_sha256
 from citemind.provider.records import DocumentRecord
 from citemind.provider.snapshot import read_folder
 
 
 def stamp() -> str:
-    return datetime.now(UTC).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="microseconds")  # a poll window never skips a write
 
 
-def _write_file(path: Path, data: bytes) -> None:
-    with path.open("wb") as handle:
+def tombstone(entry: dict | None, now: str, version: str) -> dict:
+    """Final. An id that is already withdrawn keeps its first withdrawal."""
+    if entry and entry["state"] == "withdrawn":
+        return entry
+    return {
+        "revision": entry["revision"] if entry else 0, "state": "withdrawn",
+        "withdrawn_at": now, "updated_at": now, "withdrawn_index_version": version,
+    }  # fmt: skip
+
+
+def _write_tmp(tmp: Path, data: bytes) -> None:
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)  # only this user reads text
+    with os.fdopen(fd, "wb") as handle:
         handle.write(data)
         handle.flush()
         os.fsync(handle.fileno())
+
+
+def _write_file(path: Path, data: bytes) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    _write_tmp(tmp, data)
+    os.replace(tmp, path)
 
 
 def _fsync_dir(path: Path) -> None:
@@ -46,7 +68,8 @@ class Disk:
 
     def open(self) -> dict | None:
         """Take the dir (one process only), sweep a half-written manifest, read the manifest."""
-        self.blobs.mkdir(parents=True, exist_ok=True)
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.blobs.mkdir(mode=0o700, exist_ok=True)
         self._lockfile = (self.root / ".lock").open("a")
         try:
             fcntl.flock(self._lockfile, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -63,8 +86,9 @@ class Disk:
             self._lockfile.close()  # closing releases the flock
 
     def put_blob(self, name: str, body: dict) -> None:
-        _write_file(self.blobs / name, json.dumps(body).encode())
-        _fsync_dir(self.blobs)  # the manifest must never name a blob whose entry was lost
+        if not (self.blobs / name).exists():  # content-addressed: the name says what it holds
+            _write_file(self.blobs / name, json.dumps(body).encode())
+            _fsync_dir(self.blobs)  # the manifest must never name a blob whose entry was lost
         self.step("blob")
 
     def drop_blob(self, name: str) -> None:
@@ -73,7 +97,7 @@ class Disk:
     def save(self, manifest: dict) -> None:
         """Write the manifest beside, then rename it over the old one: the commit."""
         tmp = self.root / "manifest.tmp"
-        _write_file(tmp, json.dumps(manifest, sort_keys=True).encode())
+        _write_tmp(tmp, json.dumps(manifest, sort_keys=True).encode())
         self.step("manifest")
         os.replace(tmp, self.manifest_path)
         with contextlib.suppress(OSError):  # committed either way: never undo it
@@ -90,26 +114,36 @@ class Disk:
         data = json.loads((self.blobs / entry["blob"]).read_bytes())
         return DocumentRecord(
             doc_id, data["text"], frozenset(data["labels"]), data["effective_date"],
-            data.get("superseded_by"), tuple(data["tags"]), entry["revision"],
+            None, tuple(data["tags"]), entry["revision"],
         )  # fmt: skip
 
-    def seed(self, corpus: Path | None) -> dict:
-        """First start: the corpus documents become revision 1. The corpus is only read."""
+    def seed(self, corpus: Path | None) -> tuple[dict, list[tuple[str, str]]]:
+        """First start: the manifest of the corpus (not yet saved) and the documents skipped.
+
+        The corpus is only read. Tombstone versions are filled in by the caller.
+        """
+        if corpus is not None and not corpus.is_dir():
+            raise ValueError("corpus.path is not a directory")
+        records, skipped = read_folder(corpus) if corpus else ([], [])
         manifest: dict[str, dict] = {}
-        records, _ = read_folder(corpus) if corpus and corpus.is_dir() else ([], [])
+        now = stamp()
         for r in records:
-            body = {
-                "id": r.id, "text": r.text, "labels": sorted(r.labels),
-                "effective_date": r.effective_date, "tags": sorted(set(r.tags)),
-                "superseded_by": r.superseded_by,  # an old edition is never served as current
-            }  # fmt: skip
-            sha = record_sha256(body)
-            _write_file(self.blobs / f"{sha}.json", json.dumps(body).encode())
-            manifest[r.id] = {
-                "revision": 1, "state": "indexed", "content_sha256": r.content_sha256,
-                "labels": body["labels"], "tags": body["tags"], "supersedes": [],
-                "effective_date": r.effective_date, "record_sha256": sha,
-                "updated_at": stamp(), "blob": f"{sha}.json",
-            }  # fmt: skip
-        self.save(manifest)
-        return manifest
+            if r.id.rsplit("/", 1)[-1].lower() in RESERVED:
+                skipped.append((r.id, "reserved_name"))
+            elif r.superseded_by:
+                manifest[r.id] = tombstone(None, now, "")
+            else:
+                body = {
+                    "id": r.id, "text": r.text, "labels": sorted(r.labels),
+                    "effective_date": r.effective_date, "tags": sorted(set(r.tags)),
+                }  # fmt: skip
+                sha = record_sha256(body)
+                _write_file(self.blobs / f"{sha}.json", json.dumps(body).encode())
+                manifest[r.id] = {
+                    "revision": 0, "state": "indexed", "content_sha256": r.content_sha256,
+                    "labels": body["labels"], "tags": body["tags"], "supersedes": [],
+                    "effective_date": r.effective_date, "record_sha256": sha,
+                    "updated_at": now, "blob": f"{sha}.json",
+                }  # fmt: skip
+        _fsync_dir(self.blobs)  # before the manifest that names them is saved
+        return manifest, skipped

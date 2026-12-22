@@ -74,10 +74,10 @@ def test_i1_credentials_are_separate(ingest, put_body):
 
 def test_i1_refusals_at_start(cfg, retriever, make_store):
     store = make_store()
-    for token in (TOKEN, ""):
-        with pytest.raises(ValueError, match="provider"):
+    for token, why in ((TOKEN, "must differ"), ("", "needs both")):
+        with pytest.raises(ValueError, match=why):
             provider_http.make_server(cfg, retriever, TOKEN, None, store, token)
-    with pytest.raises(ValueError, match="provider"):
+    with pytest.raises(ValueError, match="needs both"):
         provider_http.make_server(cfg, retriever, TOKEN, None, None, WRITE)
 
 
