@@ -1,0 +1,115 @@
+"""The /v1 wire contract: request validation, error bodies and capabilities."""
+
+import unicodedata
+from dataclasses import dataclass
+from importlib.metadata import version
+
+from citemind.config import Limits, Provider
+
+CONTRACT = "0.3"  # read paths only: supports.ingest is absent
+RETRY_MS = 1000
+RETRY_AFTER = {"Retry-After": str(RETRY_MS // 1000)}  # on every 429 and 503
+MAX_LABELS, MAX_LABEL_CHARS = 32, 64
+
+
+class Invalid(Exception):
+    """The request breaks the contract. The argument is a fixed field name, never user text."""
+
+
+class Unsupported(Invalid):
+    """A narrowing field this provider does not support (422 unsupported_field)."""
+
+
+@dataclass(frozen=True)
+class GroundRequest:
+    query: str
+    labels: frozenset[str]
+    deadline_ms: int  # clamped to limits.max_deadline_ms
+    max_items: int  # clamped to limits.max_items
+
+
+def error_body(code: str, field: str | None = None, request_id: str | None = None) -> dict:
+    body: dict = {"error": code}
+    if field:
+        body["field"] = field
+    if code in ("busy", "unavailable"):
+        body["retry_after_ms"] = RETRY_MS
+    if request_id:
+        body["request_id"] = request_id
+    return body
+
+
+def _int(body: dict, key: str, default: int | None = None) -> int:
+    value = body.get(key, default)
+    if type(value) is not int or value < 1:
+        raise Invalid(key)
+    return value
+
+
+def validate(body: object, limits: Limits) -> GroundRequest:
+    """The request as the contract allows it. Unknown fields are ignored (B1)."""
+    if not isinstance(body, dict):
+        raise Invalid("body")
+    query = body.get("query")
+    if not isinstance(query, str) or not 0 < len(query) <= limits.max_query_chars:
+        raise Invalid("query")
+    try:
+        query.encode()  # a lone surrogate cannot be sent on
+    except UnicodeEncodeError:
+        raise Invalid("query") from None
+    if all(unicodedata.category(c)[0] in "ZC" for c in query):  # blanks alone are no question
+        raise Invalid("query")
+    labels = body.get("labels")
+    if (
+        not isinstance(labels, list)
+        or not 0 < len(labels) <= MAX_LABELS
+        or not all(isinstance(x, str) and x.strip() and len(x) <= MAX_LABEL_CHARS for x in labels)
+    ):
+        raise Invalid("labels")
+    deadline = _int(body, "deadline_ms")
+    items = _int(body, "max_items", limits.max_items)
+    # narrowing fields: ignoring them would widen the result, so refuse (B1)
+    if body.get("as_of") is not None:
+        raise Unsupported("as_of")
+    flag = body.get("include_superseded", False)
+    if not isinstance(flag, bool):
+        raise Invalid("include_superseded")
+    if flag:
+        raise Unsupported("include_superseded")
+    tags = body.get("tags", [])
+    if not isinstance(tags, list):
+        raise Invalid("tags")
+    if tags:
+        raise Unsupported("tags")
+    return GroundRequest(
+        query,
+        frozenset(labels),
+        min(deadline, limits.max_deadline_ms),
+        min(items, limits.max_items),  # clamped, never rejected (S2)
+    )
+
+
+def provider_info(cfg: Provider) -> dict:
+    return {"name": cfg.name, "version": version("citemind")}
+
+
+def capabilities(cfg: Provider, index_version: str, labels: frozenset[str]) -> dict:
+    lim = cfg.limits
+    return {
+        "contract": CONTRACT,
+        "provider": provider_info(cfg),
+        "index_version": index_version,
+        "provenance": "quotable",
+        "labels": sorted(labels),
+        "tags": [],
+        "limits": {
+            "max_query_chars": lim.max_query_chars,
+            "max_items": lim.max_items,
+            "max_item_chars": lim.max_item_chars,
+            "max_deadline_ms": lim.max_deadline_ms,
+            "max_body_bytes": lim.max_body_bytes,
+            "max_concurrency": lim.max_concurrency,
+        },
+        "supports": {"draft": False, "as_of": False, "include_superseded": False, "tags": False},
+        "p95_ms": None,
+    }

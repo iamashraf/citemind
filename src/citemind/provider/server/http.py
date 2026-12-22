@@ -1,0 +1,203 @@
+"""The provider API over HTTP: POST /v1/ground, GET /v1/capabilities, /healthz, /readyz.
+
+Standard library only. No response or log line holds a question, a document or exception text.
+"""
+
+import json
+import logging
+import re
+import sys
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import cast
+
+from citemind.config import Provider
+from citemind.provider.server import auth
+from citemind.provider.server.contract import (
+    RETRY_AFTER,
+    Invalid,
+    Unsupported,
+    capabilities,
+    error_body,
+    validate,
+)
+from citemind.provider.server.ground import Retriever, ground
+
+log = logging.getLogger("citemind.provider")
+LOOPBACK = ("127.0.0.1", "::1", "localhost")
+_TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}")
+ROUTES = {
+    ("POST", "/v1/ground"): "ground",
+    ("GET", "/v1/capabilities"): "capabilities",
+    ("GET", "/healthz"): "healthz",
+    ("GET", "/readyz"): "readyz",
+}
+
+
+class Handler(BaseHTTPRequestHandler):
+    timeout = 30  # a stalled client frees its thread
+    peer_cert: dict
+    received: float
+    request_id: str
+
+    @property
+    def srv(self) -> _Server:
+        return cast("_Server", self.server)
+
+    def setup(self) -> None:
+        if self.srv.reloader:  # the handshake runs in the request thread: a stalled peer cannot
+            self.request.settimeout(self.timeout)  # block accept, and a failure reaches no route
+            self.request.do_handshake()
+            self.peer_cert = self.request.getpeercert() or {}
+        super().setup()
+
+    def log_message(self, format, *args) -> None:
+        """Silent: the default writes the request line, and error lines can echo input."""
+
+    def _send(self, status: int, payload: dict, headers: dict | None = None) -> int:
+        body = json.dumps(payload).encode()
+        self.send_response(status)
+        for key, value in {"Content-Type": "application/json", **(headers or {})}.items():
+            self.send_header(key, value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        return status
+
+    def _fail(self, status: int, code: str, field: str | None = None) -> int:
+        retry = RETRY_AFTER if status in (429, 503) else None
+        return self._send(status, error_body(code, field, self.request_id), retry)
+
+    def _read_json(self) -> object:
+        if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
+            raise Invalid("content_type")
+        length = self.headers.get("Content-Length", "")
+        if not length.isdigit():
+            raise Invalid("body")
+        if int(length) > self.srv.cfg.limits.max_body_bytes:  # refused before the body is read
+            raise Invalid("too_large")
+        try:
+            return json.loads(self.rfile.read(int(length)))
+        except ValueError:  # includes bad UTF-8
+            raise Invalid("body") from None
+
+    def _ground(self) -> int:
+        try:
+            request = validate(self._read_json(), self.srv.cfg.limits)
+        except Unsupported as err:
+            return self._fail(422, "unsupported_field", str(err))
+        except Invalid as err:
+            field = str(err)
+            if field == "content_type":
+                return self._fail(415, "invalid", field)
+            if field == "too_large":
+                self.close_connection = True  # the unread body must not be parsed as a request
+                return self._fail(413, "too_large", "body")
+            return self._fail(400 if field == "body" else 422, "invalid", field)
+        if not self.srv.slots.acquire(blocking=False):
+            return self._fail(429, "busy")
+        try:
+            # deadline_ms is the time left when the host sent it: queue and body read count
+            deadline_at = self.received + request.deadline_ms / 1000
+            reply = ground(self.srv.retriever, request, self.srv.cfg, deadline_at)
+            return self._send(200, {**reply, "request_id": self.request_id})
+        except Exception as err:  # embedder down, bad retriever, any bug: one fixed body
+            log.error("ground failed: %s", type(err).__name__)
+            return self._fail(503, "unavailable")
+        finally:
+            self.srv.slots.release()
+
+    def _route(self) -> int:
+        path = self.path.partition("?")[0]
+        allowed = [m for m, p in ROUTES if p == path]
+        if not allowed:
+            return self._fail(404, "not_found")
+        if self.command not in allowed:
+            return self._send(405, error_body("method_not_allowed"), {"Allow": allowed[0]})
+        if path.startswith("/v1/"):
+            cfg = self.srv.cfg
+            if self.srv.reloader and not auth.san_allowed(self.peer_cert, cfg.allowed_san):
+                return self._fail(403, "forbidden")
+            if not auth.bearer_ok(self.headers.get("Authorization", ""), self.srv.token):
+                return self._send(
+                    401, error_body("unauthorized", request_id=self.request_id),
+                    {"WWW-Authenticate": "Bearer"},
+                )  # fmt: skip
+        match ROUTES[self.command, path]:
+            case "ground":
+                return self._ground()
+            case "capabilities":
+                r = self.srv.retriever
+                return self._send(200, capabilities(self.srv.cfg, r.index_version, r.labels))
+            case _:
+                return self._send(200, {"status": "ok"})
+
+    def _handle(self) -> None:
+        self.received = start = time.monotonic()
+        self.request_id = uuid.uuid4().hex
+        match = _TRACEPARENT.fullmatch(self.headers.get("traceparent", ""))
+        try:
+            status = self._route()
+        except Exception as err:  # a bug must not drop the connection without a body
+            log.error("request failed: %s", type(err).__name__)
+            status = self._fail(500, "internal")
+        # never the query, headers or body: only fixed fields and ids
+        log.info(
+            "%s %s %d %dms req=%s trace=%s",
+            self.command,
+            self.path.partition("?")[0][:200],
+            status,
+            round((time.monotonic() - start) * 1000),
+            self.request_id,
+            match[1] if match else "-",
+        )
+
+    do_GET = do_POST = do_HEAD = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = _handle
+
+
+class _Server(ThreadingHTTPServer):
+    request_queue_size = 128  # the default 5 resets a burst of connections
+    daemon_threads = True
+    cfg: Provider
+    token: str
+    retriever: Retriever  # replaced by one assignment, so a request reads one corpus
+    reloader: auth.TlsReloader | None
+    slots: threading.BoundedSemaphore
+
+    def get_request(self):
+        conn, addr = self.socket.accept()
+        if self.reloader:
+            ctx = self.reloader.context
+            conn = ctx.wrap_socket(conn, server_side=True, do_handshake_on_connect=False)
+        return conn, addr
+
+    def handle_error(self, request, client_address) -> None:
+        # the default prints a traceback and the peer address; a failed handshake is routine
+        log.warning("connection failed: %s", type(sys.exception()).__name__)
+
+
+def make_server(
+    cfg: Provider,
+    retriever: Retriever,
+    token: str,
+    reloader: auth.TlsReloader | None = None,
+) -> ThreadingHTTPServer:
+    """Refuses to start without a gate, a token, and (over TLS) a client identity."""
+    if cfg.min_score is None:
+        raise ValueError("provider.min_score is unset: measure it on the tune set")
+    if cfg.low_confidence_score is not None and cfg.low_confidence_score < cfg.min_score:
+        raise ValueError("provider.low_confidence_score is below min_score")
+    if not token:
+        raise ValueError("a bearer token is required")
+    if (cfg.tls is None) != (reloader is None):
+        raise ValueError("provider.tls and the reloader go together")
+    if reloader is None and cfg.host not in LOOPBACK:
+        raise ValueError("without TLS the server may only listen on a loopback address")
+    if reloader is not None and not cfg.allowed_san:
+        raise ValueError("mutual TLS needs provider.allowed_san")
+    server = _Server((cfg.host, cfg.port), Handler)
+    server.cfg, server.token, server.retriever, server.reloader = cfg, token, retriever, reloader
+    server.slots = threading.BoundedSemaphore(cfg.limits.max_concurrency)
+    return server

@@ -66,6 +66,7 @@ def test_status(project, monkeypatch):
         "qa_pairs": 2,
         "latest_run": {"run": "r1", "recall": 0.8},
         "memory_in_ollama": True,
+        "memory_stale": True,  # run has no corpus_hash
     }
 
 

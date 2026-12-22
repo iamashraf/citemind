@@ -10,6 +10,7 @@ from citemind import ask as ask_mod
 from citemind import corpus, models, rag
 from citemind import serve as serve_mod
 from citemind import train as train_mod
+from citemind.cli_provider import provider as provider_cmd
 from citemind.config import DEFAULT_PATH, load_config
 from citemind.generate import generator, records, run
 from citemind.llm import CachedClient, OllamaClient, make_client
@@ -21,6 +22,8 @@ app = typer.Typer(
     help="Teach a small local model one novel and compare it with RAG.", no_args_is_help=True
 )
 
+
+app.command("provider")(provider_cmd)
 
 Pick = Annotated[str | None, typer.Option(help="Ollama model name to save.")]
 
@@ -179,9 +182,10 @@ def eval_cmd(
 ) -> None:
     """Run all five systems over data/eval/answers_<split>.jsonl and write reports/<run_id>/."""
     from citemind import eval as eval_mod
+    from citemind import eval_questions
 
     cfg = load_config(DEFAULT_PATH)
-    path = eval_mod.eval_path(split)
+    path = eval_questions.eval_path(split)
     if not path.exists():
         typer.echo(f"Missing {path}.", err=True)
         raise typer.Exit(1)
@@ -189,7 +193,7 @@ def eval_cmd(
     base = CachedClient(make_client("ollama", eval_mod.base_ollama_name(cfg)))
     judge = CachedClient(make_client(cfg.eval.judge_backend, cfg.eval.judge_model))
     systems = eval_mod.build_systems(cfg, llm, base, OllamaClient(cfg.rag.embedding_model))
-    questions = eval_mod.load_questions(path)
+    questions = eval_questions.load_questions(path)
     out = eval_mod.run_eval(cfg, questions, systems, judge)
     typer.echo(f"Wrote {out / 'results.md'}")
 

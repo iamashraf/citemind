@@ -17,6 +17,7 @@ import yaml
 from citemind.config import DEFAULT_PATH, Config
 from citemind.generate.dedupe import similar, words
 from citemind.generate.records import QA, read_qa
+from citemind.memory_state import corpus_hash
 
 Runner = Callable[..., Any]
 # (model path or HF id, adapter dir or None, system prompt, questions) -> one reply each
@@ -206,6 +207,7 @@ def run(
         runner(cmd, stdout=log, stderr=subprocess.STDOUT, check=True)
     metrics = {"run": run_dir.name, "train_pairs": n_train, "valid_pairs": n_valid}
     metrics["types"] = sorted(types) if types else "all"
+    metrics["corpus_hash"] = corpus_hash(Path(cfg.corpus.path))
     metrics |= recall_check(cfg, run_dir, qa, answerer)
     (run_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))
     return metrics

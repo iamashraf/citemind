@@ -30,3 +30,23 @@ rag:
 ui:
   host: 127.0.0.1
   port: 7860
+provider:
+  name: citemind
+  host: 127.0.0.1
+  port: 8443
+  token_file: data/provider/token
+  allowed_san:
+    - spiffe://synapse.internal/knowledge
+  min_score:  # unset on purpose: measure it on the tune set, the server refuses to start without
+  low_confidence_score:
+  # tls:
+  #   cert: data/provider/server.crt
+  #   key: data/provider/server.key
+  #   client_ca: data/provider/ca.crt
+  limits:
+    max_query_chars: 300
+    max_items: 5
+    max_item_chars: 50000
+    max_deadline_ms: 2300
+    max_body_bytes: 16384
+    max_concurrency: 2

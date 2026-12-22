@@ -19,6 +19,7 @@ def _status_line(cfg: Config) -> str:
     run = s["latest_run"]
     run_text = f"{run['run']} (recall {run['recall']})" if run else "none"
     memory = "yes" if s["memory_in_ollama"] else "no"
+    memory += " (stale: corpus changed, retrain)" if s["memory_stale"] else ""
     return (
         f"**Chunks** {s['chunks']} | **QA pairs** {s['qa_pairs']} | "
         f"**Latest run** {run_text} | **{cfg.memory.ollama_name} in Ollama** {memory}"

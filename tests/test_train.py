@@ -9,6 +9,7 @@ from typer.testing import CliRunner
 from citemind import cli, train
 from citemind.config import load_config
 from citemind.generate.records import QA, QAType, write_qa
+from citemind.memory_state import corpus_hash
 
 CFG = load_config()
 
@@ -113,6 +114,7 @@ def test_run_writes_run_dir_and_passes_gate(tmp_path, qa_file):
     assert m["checked"] == 60 and m["recall"] == 1.0 and m["passed"]
     assert json.loads((d / "metrics.json").read_text())["recall"] == 1.0
     assert calls[0][1:3] == ["-m", "mlx_lm.lora"]
+    assert m["corpus_hash"] == corpus_hash(Path(CFG.corpus.path))
 
 
 def test_run_reports_failed_gate(tmp_path, qa_file):

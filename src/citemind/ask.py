@@ -11,6 +11,7 @@ import httpx
 from citemind.config import Config, load_config
 from citemind.executive import run_executive
 from citemind.llm import Embedder, LLMClient, OllamaClient, make_client
+from citemind.memory_state import memory_is_stale
 from citemind.models import list_ollama_models
 from citemind.rag import CHUNKS_PATH, INDEX_PATH, retrieve
 
@@ -154,10 +155,16 @@ def _memory_installed(cfg: Config) -> bool:
     return any(name.split(":")[0] == cfg.memory.ollama_name for name in installed)
 
 
+def _memory_stale(cfg: Config) -> bool | None:
+    runs = sorted(RUNS_DIR.glob("*/metrics.json"))
+    return memory_is_stale(runs[-1].parent, Path(cfg.corpus.path)) if runs else None
+
+
 def status(cfg: Config) -> dict[str, Any]:
     return {
         "chunks": _count_lines(CHUNKS_PATH),
         "qa_pairs": _count_lines(QA_PATH),
         "latest_run": _latest_run(),
         "memory_in_ollama": _memory_installed(cfg),
+        "memory_stale": _memory_stale(cfg),
     }

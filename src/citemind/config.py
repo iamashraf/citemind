@@ -1,6 +1,6 @@
 """Typed access to config.yaml."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
@@ -63,6 +63,36 @@ class Ui:
 
 
 @dataclass
+class Limits:
+    max_query_chars: int = 300  # Synapse sends at most 300
+    max_items: int = 5
+    max_item_chars: int = 50_000  # Synapse refuses longer evidence
+    max_deadline_ms: int = 2300  # Synapse's total budget
+    max_body_bytes: int = 16 * 1024
+    max_concurrency: int = 2
+
+
+@dataclass
+class Tls:
+    cert: str
+    key: str
+    client_ca: str
+
+
+@dataclass
+class Provider:
+    name: str  # also the evidence id namespace
+    host: str
+    port: int
+    token_file: str
+    allowed_san: list[str]  # client identities (URI SAN); needed when tls is set
+    min_score: float | None  # unset on purpose: measure it, the server refuses to start without
+    low_confidence_score: float | None = None
+    tls: Tls | None = None
+    limits: Limits = field(default_factory=Limits)
+
+
+@dataclass
 class Config:
     corpus: Corpus
     generator: Backend
@@ -72,6 +102,7 @@ class Config:
     eval: Eval
     rag: Rag
     ui: Ui
+    provider: Provider
 
 
 def load_config(path: Path = DEFAULT_PATH) -> Config:
@@ -85,4 +116,12 @@ def load_config(path: Path = DEFAULT_PATH) -> Config:
         eval=Eval(**raw["eval"]),
         rag=Rag(**raw["rag"]),
         ui=Ui(**raw["ui"]),
+        provider=_provider(raw["provider"]),
     )
+
+
+def _provider(raw: dict) -> Provider:
+    raw = dict(raw)
+    tls = raw.pop("tls", None)
+    limits = raw.pop("limits", None) or {}
+    return Provider(**raw, tls=Tls(**tls) if tls else None, limits=Limits(**limits))

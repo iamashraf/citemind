@@ -1,0 +1,123 @@
+"""The /v1/ground call: evidence for a host, never prose. The host decides labels."""
+
+import re
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Protocol
+
+from citemind.config import Provider
+from citemind.provider.server.contract import GroundRequest, provider_info
+from citemind.provider.spans import evidence_sha256, normalise
+
+ID_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,31}:[A-Za-z0-9._:@#/-]{1,200}$")
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+@dataclass(frozen=True)
+class Hit:
+    """One visible, current span with its dense score. text is verbatim; ground() normalises."""
+
+    id: str
+    text: str
+    document_id: str
+    title: str
+    heading_path: str
+    labels: tuple[str, ...]
+    effective_date: str
+    superseded_by: str | None
+    score: float
+
+
+class Retriever(Protocol):
+    """An immutable view of the corpus. One request uses one retriever from start to end."""
+
+    @property
+    def index_version(self) -> str: ...
+
+    @property
+    def labels(self) -> frozenset[str]:
+        """Every label held by any document, for capabilities."""
+        ...
+
+    def search(self, query: str, labels: frozenset[str], k: int) -> list[Hit]:
+        """At most k hits, best first. Hidden and superseded spans are never returned."""
+        ...
+
+
+def _reply(
+    retriever: Retriever, cfg: Provider, status: str, evidence: list[dict] | None = None, **extra
+) -> dict:
+    return {
+        "status": status,
+        **extra,
+        "evidence": evidence or [],
+        "index_version": retriever.index_version,
+        "provider": provider_info(cfg),
+    }
+
+
+def _none(retriever: Retriever, cfg: Provider, reason: str) -> dict:
+    return _reply(retriever, cfg, "none", reason=reason)
+
+
+def _evidence(hit: Hit) -> dict:
+    text = normalise(hit.text)
+    return {
+        "id": hit.id,
+        "text": text,
+        "sha256": evidence_sha256(hit.text),
+        "document_id": hit.document_id,
+        "title": hit.title,
+        "heading_path": hit.heading_path,
+        "labels": list(hit.labels),
+        "effective_date": hit.effective_date if _DATE.fullmatch(hit.effective_date) else None,
+        "superseded_by": hit.superseded_by,
+        "score": hit.score,
+    }
+
+
+def ground(
+    retriever: Retriever,
+    request: GroundRequest,
+    cfg: Provider,
+    deadline_at: float,
+    clock: Callable[[], float] = time.monotonic,
+) -> dict:
+    """deadline_at is on clock: the moment the host's time is spent, queue and body read included.
+
+    Raises when the retriever fails: the caller turns that into a 503, never a decline.
+    """
+    if cfg.min_score is None:  # the gate is measured, never guessed
+        raise ValueError("min_score is unset")
+    if clock() >= deadline_at:
+        return _none(retriever, cfg, "deadline")
+    hits = retriever.search(request.query, request.labels, request.max_items)
+    if clock() >= deadline_at:  # a late answer is no answer (S9)
+        return _none(retriever, cfg, "deadline")
+    if not hits:
+        return _none(retriever, cfg, "not_in_corpus")
+    kept = [h for h in hits if h.score >= cfg.min_score]
+    if not kept:
+        return _none(retriever, cfg, "below_gate")
+    evidence: list[dict] = []
+    seen: set[str] = set()
+    notes: list[str] = []
+    for hit in kept[: request.max_items]:
+        if not ID_PATTERN.match(hit.id) or not hit.id.startswith(f"{cfg.name}:"):
+            raise ValueError("retriever returned a bad evidence id")
+        item = _evidence(hit)
+        if hit.id in seen:  # ids are unique within a response (B4)
+            continue
+        if len(item["text"]) > cfg.limits.max_item_chars:
+            notes.append("item_too_long")
+            continue
+        seen.add(hit.id)
+        evidence.append(item)
+    if not evidence:
+        return _none(retriever, cfg, "below_gate")
+    extra: dict = {"notes": notes} if notes else {}
+    low = cfg.low_confidence_score
+    if low is not None and kept[0].score < low:
+        extra["low_confidence"] = True
+    return _reply(retriever, cfg, "found", evidence=evidence, **extra)
