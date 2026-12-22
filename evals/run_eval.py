@@ -121,6 +121,19 @@ def summarise(scored: list[dict]) -> dict:
     return out
 
 
+def negatives_line(scored: list[dict]) -> str:
+    """Negatives: promptfoo passes none and low_confidence, so say how they split."""
+    neg = [s for s in scored if s["kind"] != "answerable"]
+    n = len(neg) or 1
+    counts = {o: sum(s["outcome"] == o for s in neg) for o in ("none", "low_confidence")}
+    confident = len(neg) - sum(counts.values())
+    return (
+        f"negatives n={len(neg)}: no_evidence_returned {counts['none']}/{n}, "
+        f"low_confidence evidence returned {counts['low_confidence']}/{n}, "
+        f"confident_found {confident}/{n} (promptfoo declined passes the first two)"
+    )
+
+
 def table(groups: dict) -> str:
     cols = ["n", "found", "lowconf", "confid", "r@3", "r@5", "doc@1", "p50ms", "p95ms"]
     head = f"{'group':<42}" + "".join(f"{c:>8}" for c in cols)
@@ -167,7 +180,8 @@ def main() -> None:
         "answerable: scored on found (confid = found without low_confidence); "
         "near_miss and out_of_scope: FAIL = confid, found includes low_confidence"
     )
-    print(table(groups), f"\nmin_score={p.min_score} low_confidence_score={p.low_confidence_score}")
+    gates = f"min_score={p.min_score} low_confidence_score={p.low_confidence_score}"
+    print(table(groups), f"\n{negatives_line(scored)}\n{gates}")
     print(f"wrote {out}")
 
 

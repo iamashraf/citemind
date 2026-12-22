@@ -12,6 +12,7 @@ sys.path[:0] = [str(EVALS), str(EVALS / "promptfoo")]
 import assertions  # noqa: E402
 import build_dataset  # noqa: E402
 import run_eval  # noqa: E402
+import tests as promptfoo_tests  # noqa: E402
 
 HEAD = "---\naudience: public\napproved_by: x\neffective_date: 2026-01-01\n---\n"
 DOC = HEAD + "# {t}\n\n## {t} rules\n\n{body}\n"
@@ -108,6 +109,28 @@ def test_assertions_check_ids_confidence_and_hash(server):
         )["namedScores"]["low_confidence"]
         == 1
     )
+
+
+def test_no_evidence_returned_is_informational_and_summarised():
+    one = {"status": "found", "evidence": [{"id": "citemind:x#s9", "score": 0.9}]}
+    got = assertions.no_evidence_returned(json.dumps({"status": "none", "evidence": []}), {})
+    assert got["pass"] and got["namedScores"] == {"no_evidence_returned": 1.0}
+    got = assertions.no_evidence_returned(json.dumps({**one, "low_confidence": True}), {})
+    assert got["pass"] and got["namedScores"] == {"no_evidence_returned": 0.0}
+    tests = promptfoo_tests.generate_tests()
+    neg = next(t for t in tests if t["description"].startswith("near_miss"))
+    assert neg["assert"][-1]["weight"] == 0
+    assert all(len(t["assert"]) == 2 for t in tests if t["description"].startswith("answerable"))
+    rows = [
+        {"kind": "near_miss", "outcome": o} for o in ("none", "low_confidence", "confident_found")
+    ]
+    line = run_eval.negatives_line([{"kind": "answerable", "outcome": "none"}, *rows])
+    assert (
+        "n=3" in line
+        and "no_evidence_returned 1/3" in line
+        and "low_confidence evidence returned 1/3" in line
+    )
+    assert "confident_found 1/3" in line
 
 
 def test_a_low_confidence_reply_is_its_own_outcome_in_the_eval(server):

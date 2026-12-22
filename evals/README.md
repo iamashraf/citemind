@@ -20,7 +20,7 @@ cd evals/promptfoo && CITEMIND_URL=http://127.0.0.1:18443 CITEMIND_TOKEN=eval-to
 
 - `run_eval.py` prints a table per kind and per kind/source, and writes `evals/results/<date>.json` (`-fake` suffix for fake runs).
 - Columns: found rate, `low_confidence` rate, `confid` (found without low_confidence), recall@3/5 and right-doc@1 (answerable only, on gated evidence), latency p50/p95 over HTTP.
-- promptfoo asserts: answerable is found (confident or low_confidence) with a gold section in the top 3; near_miss and out_of_scope pass on `none` or `low_confidence` and fail on `confident_found`; each result carries `namedScores` for `none`, `low_confidence` and `confident_found`; every evidence `sha256` matches its text. A failure is a measurement, not a bug to tune away.
+- promptfoo asserts: answerable is found (confident or low_confidence) with a gold section in the top 3; near_miss and out_of_scope pass on `none` or `low_confidence` and fail on `confident_found`; each result carries `namedScores` for `none`, `low_confidence` and `confident_found`; every evidence `sha256` matches its text. A weight-0 `no_evidence_returned` assertion on negatives always passes and carries `namedScores.no_evidence_returned` (1 only for `none`); `run_eval.py` prints the same split in its `negatives` summary line. A failure is a measurement, not a bug to tune away.
 - Fake-run scores mean nothing about quality: the fake embedder is not nomic.
 
 ## Latest nomic run (2026-12-22, `min_score` 0.6504, `low_confidence_score` 0.7562)

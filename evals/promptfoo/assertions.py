@@ -52,6 +52,16 @@ def declined(output, context):
     return _result(True, reply, "declined")
 
 
+def no_evidence_returned(output, context):
+    """Informational, weight 0: always passes. namedScores.no_evidence_returned is 1 only for
+    status none, so the table shows how many negatives sent no evidence at all (declined also
+    passes on low_confidence, where the host still receives evidence)."""
+    reply = json.loads(output)
+    got = reply.get("status") != "found"
+    return {"pass": True, "score": float(got), "reason": f"{outcome(reply)}",
+            "namedScores": {"no_evidence_returned": float(got)}}  # fmt: skip
+
+
 def evidence_hash(output, context):
     """Each evidence sha256 is the sha256 of its NFKC, whitespace-collapsed text."""
     for e in json.loads(output).get("evidence", []):
