@@ -45,7 +45,13 @@ def provider(
         reloader = auth.TlsReloader(p.tls) if p.tls else None
         write_token = auth.load_token(p.write_token_file) if p.write_token_file else None
         server = http.make_server(
-            p, retriever, auth.load_token(p.token_file), reloader, store, write_token
+            p,
+            retriever,
+            auth.load_token(p.token_file),
+            reloader,
+            store,
+            write_token,
+            cfg.rag.embedding_model,
         )
     except (ValueError, OSError, httpx.HTTPError) as err:
         if store:

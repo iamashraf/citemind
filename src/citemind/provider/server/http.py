@@ -260,11 +260,12 @@ def make_server(
     reloader: auth.TlsReloader | None = None,
     store: DocumentStore | None = None,
     write_token: str | None = None,
+    embedding_model: str | None = None,
 ) -> ThreadingHTTPServer:
-    """Refuses to start without a gate, a token, and (over TLS) a client identity.
-    Ingest is on only with a store and a write token that differs from the read token."""
+    """Refuses to start without a gate for this model, a token, a TLS identity or a write token."""
     if cfg.min_score is None:
         raise ValueError("provider.min_score is unset: measure it on the tune set")
+    cfg.check_model(embedding_model)
     if not NAME.fullmatch(cfg.name):
         raise ValueError("provider.name must match [a-z][a-z0-9_-]{0,19}")
     lim = cfg.limits

@@ -153,6 +153,32 @@ def test_refuses_to_start_without_min_score(cfg, retriever):
         http.make_server(replace(cfg, min_score=None), retriever, TOKEN)
 
 
+def test_refuses_to_start_when_calibrated_for_another_model(cfg, retriever):
+    ok = replace(cfg, calibrated_model="nomic-embed-text")
+    http.make_server(ok, retriever, TOKEN, embedding_model="nomic-embed-text").server_close()
+    for calibrated in (None, "mxbai-embed-large"):
+        with pytest.raises(ValueError, match="calibrated_model"):
+            http.make_server(
+                replace(cfg, calibrated_model=calibrated), retriever, TOKEN,
+                embedding_model="nomic-embed-text",
+            )  # fmt: skip
+
+
+def test_cli_refuses_a_model_the_gate_was_not_measured_with(tmp_path, monkeypatch):
+    with open("config.yaml") as f:
+        raw = yaml.safe_load(f)
+    raw["provider"]["calibrated_model"] = "mxbai-embed-large"
+    (tmp_path / "token").write_text(TOKEN)
+    raw["provider"]["token_file"] = str(tmp_path / "token")
+    cfg_file = tmp_path / "config.yaml"
+    cfg_file.write_text(yaml.safe_dump(raw))
+    empty = Snapshot((), np.zeros((0, 2), dtype=np.float32), "v0")
+    monkeypatch.setattr("citemind.cli_provider.build_snapshot", lambda *a: empty)
+    monkeypatch.setattr("citemind.cli_provider.OllamaClient", lambda *a: object())
+    result = CliRunner().invoke(app, ["provider", "--config", str(cfg_file)])
+    assert result.exit_code == 1 and "calibrated_model" in result.output
+
+
 @pytest.mark.parametrize(
     "over",
     [{"low_confidence_score": 0.1}, {"host": "0.0.0.0"}],  # noqa: S104

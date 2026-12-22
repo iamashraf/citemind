@@ -97,6 +97,12 @@ class Provider:
     write_allowed_san: list[str] = field(default_factory=list)  # needed with tls and ingest
     ingest_dir: str | None = None  # the document store; seeded from corpus.path once
     ingest_labels: list[str] | None = None  # allowlist for PUT labels; unset: any label
+    calibrated_model: str | None = None  # the embedding model min_score was measured with
+
+    def check_model(self, embedding_model: str | None) -> None:
+        # shortcut: None skips the check for library callers; the CLI always passes the model
+        if embedding_model is not None and self.calibrated_model != embedding_model:
+            raise ValueError("provider.calibrated_model differs from rag.embedding_model")
 
 
 @dataclass

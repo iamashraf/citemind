@@ -72,7 +72,7 @@ def thresholds(questions: list[Question]) -> tuple[float, float]:
     return scores[len(scores) // 10], float(np.percentile(scores, 75))
 
 
-def report(questions: list[Question], min_score: float, low: float) -> str:
+def report(questions: list[Question], min_score: float, low: float, model: str = "") -> str:
     kinds = defaultdict(list)
     for q in questions:
         kinds[q.kind].append(q)
@@ -90,6 +90,7 @@ def report(questions: list[Question], min_score: float, low: float) -> str:
         "provider:",
         f"  min_score: {min_score:.4f}",
         f"  low_confidence_score: {low:.4f}",
+        f"  calibrated_model: {model}",
     ]
     return "\n".join(lines)
 
@@ -111,4 +112,4 @@ def calibrate(
     except (ValueError, OSError, httpx.HTTPError) as err:
         typer.echo(f"Cannot calibrate: {err}", err=True)
         raise typer.Exit(1) from err
-    typer.echo(report(measured, min_score, low))
+    typer.echo(report(measured, min_score, low, cfg.rag.embedding_model))

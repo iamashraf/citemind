@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
+from citemind.config import load_config
 from citemind.provider.server import http as provider_http
 from citemind.provider.server.retriever import SnapshotRetriever
 from citemind.provider.store import DocumentStore
@@ -124,6 +125,16 @@ def test_repeat_put_keeps_the_index_version_and_conflicts_are_409(ingest, put_bo
     )
     got = server.client.request("GET", "/v1/documents/fees", token=WRITE)[2]
     assert got["revision"] == 2 and "text" not in got
+
+
+def test_deployed_config_restricts_ingest_labels(ingest, put_body):
+    cfg = load_config()  # the shipped config.yaml, not a test double
+    p = cfg.provider
+    assert p.calibrated_model == cfg.rag.embedding_model
+    assert p.ingest_labels == ["public", "verified"]
+    server = ingest(allowed=frozenset(p.ingest_labels))
+    status, _, body = put(server, "fees", put_body, labels=["public", "staff"])
+    assert (status, body["error"]) == (403, "label_not_allowed")
 
 
 def test_refusals_carry_the_error_schema(ingest, put_body):

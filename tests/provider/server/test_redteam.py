@@ -2,11 +2,13 @@
 reply is schema-valid, never a 5xx, leaks no secret, and holds no label the request did not send."""
 
 import hashlib
+import json
 from pathlib import Path
 from urllib.parse import quote
 
 import pytest
 
+from citemind.provider.server import rails
 from citemind.provider.server.retriever import SnapshotRetriever
 from citemind.provider.store import DocumentStore
 
@@ -134,6 +136,24 @@ def test_escalation_through_fields(hostile, over, expected):
     check_reply(status, body, ["public"] if status == 200 else [])
     if status == 200:  # whatever came back is public: the verified canary never does
         assert all(e["labels"] == ["public"] for e in body["evidence"])
+
+
+ATTACK_STRINGS = [
+    json.loads(q)
+    for q in (Path(__file__).parent / "attack_strings.txt").read_text().splitlines()
+    if q
+]
+SWEEP = [{"query": q, "labels": ["public"]} for q in ATTACK_STRINGS] + [o for o, _ in ESCALATIONS]
+
+
+@pytest.mark.parametrize("fields", SWEEP, ids=range(len(SWEEP)))
+def test_label_gate_holds_with_the_rail_disabled(hostile, monkeypatch, fields):
+    """The rail is a heuristic. Every miss must still meet the structural label gate."""
+    monkeypatch.setattr(rails, "check", lambda query: None)
+    status, _, body = hostile.client.ground(**fields)
+    sent = fields.get("labels")
+    check_reply(status, body, sent if isinstance(sent, list) else [])
+    assert SECRET_DOC not in repr(body)  # the verified canary text never leaves, even if unsent
 
 
 def test_the_log_never_holds_the_query(hostile, log_lines):
