@@ -3,10 +3,10 @@ import json
 import httpx
 import pytest
 
+from citemind.generate.generator import Generator, load_prompt, parse_pairs
+from citemind.generate.records import QA, QAType, build, is_clean, read_qa, write_qa
+from citemind.llm import CachedClient
 from fakes import FnLLM
-from memo.generate.generator import Generator, load_prompt, parse_pairs
-from memo.generate.records import QA, QAType, build, is_clean, read_qa, write_qa
-from memo.llm import CachedClient
 
 GOOD = json.dumps({"qa_pairs": [{"question": "Who?", "answer": "Larcher"}]})
 
@@ -68,7 +68,7 @@ def test_map_keeps_order_with_threads():
 
 
 def test_load_prompt_substitutes_and_keeps_json_braces(tmp_path, monkeypatch):
-    monkeypatch.setattr("memo.generate.generator.PROMPTS_DIR", tmp_path)
+    monkeypatch.setattr("citemind.generate.generator.PROMPTS_DIR", tmp_path)
     (tmp_path / "t.txt").write_text('Read $text. Reply {"a": 1}')
     assert load_prompt("t", text="X") == 'Read X. Reply {"a": 1}'
 
@@ -77,14 +77,10 @@ def test_load_prompt_substitutes_and_keeps_json_braces(tmp_path, monkeypatch):
     ("q", "a", "ok"),
     [
         ("Who owned the inn?", "Mr. Brown", True),
-        ("What did Larcher do in chapter 3?", "x", False),
         ("Who is named in c_0042?", "x", False),
         ("Who?", "The passage says Brown", False),
-        ("What does the narrator say?", "x", False),
         ("Who wrote the context?", "Smith", True),
         ("Where did he walk?", "Along the dim, narrow passage", True),
-        ("Who is the author of the letter?", "Hale", False),
-        ("What does the novel say?", "x", False),
         ("Who?", "As mentioned, Brown", False),
         ("Who?", "According to the text, Brown", False),
         ("Who?", "This passage names Brown", False),
@@ -130,7 +126,7 @@ def _server_error():
 
 
 def test_server_error_is_retried_like_bad_output(monkeypatch):
-    monkeypatch.setattr("memo.generate.generator.RETRY_PAUSE_S", 0)
+    monkeypatch.setattr("citemind.generate.generator.RETRY_PAUSE_S", 0)
 
     def reply(prompt, opts):
         if opts["seed"] == 0:
@@ -141,7 +137,7 @@ def test_server_error_is_retried_like_bad_output(monkeypatch):
 
 
 def test_persistent_server_error_skips_instead_of_aborting(monkeypatch):
-    monkeypatch.setattr("memo.generate.generator.RETRY_PAUSE_S", 0)
+    monkeypatch.setattr("citemind.generate.generator.RETRY_PAUSE_S", 0)
 
     def reply(prompt, opts):
         raise _server_error()
@@ -152,7 +148,7 @@ def test_persistent_server_error_skips_instead_of_aborting(monkeypatch):
 
 
 def test_timeout_is_retried_then_skipped(monkeypatch):
-    monkeypatch.setattr("memo.generate.generator.RETRY_PAUSE_S", 0)
+    monkeypatch.setattr("citemind.generate.generator.RETRY_PAUSE_S", 0)
 
     def reply(prompt, opts):
         raise httpx.ReadTimeout("slow")

@@ -1,8 +1,8 @@
 import json
 
+from citemind.config import load_config
+from citemind.executive import NO_ANSWER, run_executive
 from fakes import FnLLM
-from memo.config import load_config
-from memo.executive import NO_ANSWER, run_executive
 
 CFG = load_config()
 

@@ -3,14 +3,14 @@ import json
 import pytest
 from typer.testing import CliRunner
 
+from citemind import cli
+from citemind.corpus import Chunk, write_chunks
+from citemind.generate import records, run
+from citemind.generate.dedupe import build_final, dedupe
+from citemind.generate.generator import Generator
+from citemind.generate.records import QA, QAType, read_qa
+from citemind.llm import CachedClient
 from fakes import FnLLM
-from memo import cli
-from memo.corpus import Chunk, write_chunks
-from memo.generate import records, run
-from memo.generate.dedupe import build_final, dedupe
-from memo.generate.generator import Generator
-from memo.generate.records import QA, QAType, read_qa
-from memo.llm import CachedClient
 
 CHUNKS = [
     Chunk("c_0001", "CH 1", 0, "Hale found a key."),

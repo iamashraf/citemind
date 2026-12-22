@@ -11,8 +11,8 @@ from typing import Any
 
 import httpx
 
-from memo.corpus import Chunk
-from memo.llm import LLMClient
+from citemind.corpus import Chunk
+from citemind.llm import LLMClient
 
 log = logging.getLogger(__name__)
 PROMPTS_DIR = Path("prompts")
@@ -24,11 +24,12 @@ def load_prompt(name: str, **values: str) -> str:
 
 
 def earlier_text(chunks: list[Chunk]) -> dict[str, str]:
-    """Map each chunk id to the full text of the chunk before it ("(none)" for the first)."""
-    out, previous = {}, "(none)"
+    """Map each chunk id to the text of the chunk before it in the same document, else "(none)"."""
+    out, previous = {}, None
     for c in chunks:
-        out[c.chunk_id] = previous
-        previous = c.text
+        same = previous and previous.chapter == c.chapter
+        out[c.chunk_id] = previous.text if same else "(none)"
+        previous = c
     return out
 
 

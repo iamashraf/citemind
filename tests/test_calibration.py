@@ -1,4 +1,4 @@
-"""Live gate for prompts/gen_check.txt: run it on labelled pairs before any long `memo gen`.
+"""Live gate for prompts/gen_check.txt: run it on labelled pairs before any long `citemind gen`.
 
 Needs the generator model in Ollama. Run with: uv run pytest -m live
 """
@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from memo.cli import GEN_NUM_CTX
-from memo.config import load_config
-from memo.generate.generator import Generator, load_prompt
-from memo.generate.verify import parse_check
-from memo.llm import CachedClient, make_client
+from citemind.cli import GEN_NUM_CTX
+from citemind.config import load_config
+from citemind.generate.generator import Generator, load_prompt
+from citemind.generate.verify import parse_check
+from citemind.llm import CachedClient, make_client
 
 PAIRS = Path(__file__).parent / "calibration" / "pairs.jsonl"
 MIN_RIGHT = 8  # of the 10 pairs under each label

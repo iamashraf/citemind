@@ -6,7 +6,7 @@ from pathlib import Path
 import httpx
 import yaml
 
-from memo.config import DEFAULT_PATH
+from citemind.config import DEFAULT_PATH
 
 MODELS_PATH = Path("models.yaml")
 # CLI pick name -> config.yaml location

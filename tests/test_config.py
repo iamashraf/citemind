@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from memo.config import load_config
+from citemind.config import load_config
 
 
 def test_repo_config_loads():

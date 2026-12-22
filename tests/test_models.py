@@ -6,8 +6,8 @@ import pytest
 import yaml
 from typer.testing import CliRunner
 
-from memo import models
-from memo.cli import app
+from citemind import models
+from citemind.cli import app
 
 ROOT = Path(__file__).parent.parent
 TAGS = {"models": [{"name": "qwen3:30b-a3b"}, {"name": "gpt-oss:20b"}]}

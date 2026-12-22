@@ -35,6 +35,7 @@ class Train:
     epochs: int
     batch_size: int
     max_seq_length: int
+    fine_tune_type: str = "lora"  # "lora" or "full" (the paper trains the whole model)
 
 
 @dataclass

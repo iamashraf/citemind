@@ -5,8 +5,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from memo.config import Config
-from memo.llm import LLMClient
+from citemind.config import Config
+from citemind.llm import LLMClient
 
 PROMPT_DIR = Path("prompts")
 NO_ANSWER = "The Memory could not support an answer."

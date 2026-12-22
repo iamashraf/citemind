@@ -8,9 +8,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from memo.config import Config
-from memo.llm import OllamaClient
-from memo.train import Answerer, Runner, mlx_answers, near_match
+from citemind.config import Config
+from citemind.llm import OllamaClient
+from citemind.train import Answerer, Runner, mlx_answers, near_match
 
 SMOKE_SIZE = 20
 SMOKE_MIN_AGREE = 18
@@ -93,7 +93,7 @@ def run(
     ask_ollama: Callable[[str], str] | None = None,
 ) -> dict[str, Any]:
     if not (run_dir / "adapter").exists():
-        raise FileNotFoundError(f"no adapter in {run_dir}, run memo train first")
+        raise FileNotFoundError(f"no adapter in {run_dir}, run citemind train first")
     fused = fuse(cfg, run_dir, runner)
     modelfile = write_modelfile(cfg, run_dir, gguf_path(run_dir))
     # ollama create replaces a model of the same name, so rerunning is safe

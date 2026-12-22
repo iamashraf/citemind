@@ -6,8 +6,8 @@ from typing import Any
 import gradio as gr
 import httpx
 
-from memo import ask, models
-from memo.config import Config
+from citemind import ask, models
+from citemind.config import Config
 
 
 def _stats(result: dict[str, Any]) -> str:
@@ -77,8 +77,8 @@ def build_app(cfg: Config) -> gr.Blocks:
         ]
         return history, "", trace
 
-    with gr.Blocks(title="ask-MeMo") as demo:
-        gr.Markdown("# ask-MeMo")
+    with gr.Blocks(title="citemind") as demo:
+        gr.Markdown("# citemind")
         status = gr.Markdown()
         with gr.Row():
             executive = gr.Dropdown(executives, value=cfg.executive.model, label="Executive model")

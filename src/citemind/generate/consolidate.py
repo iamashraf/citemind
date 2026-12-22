@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from memo.corpus import Chunk
+from citemind.corpus import Chunk
 
 from .generator import Generator, load_prompt, parse_pairs
 from .records import QA, QAType, build

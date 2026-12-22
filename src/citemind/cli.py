@@ -6,13 +6,13 @@ from typing import Annotated
 import httpx
 import typer
 
-from memo import ask as ask_mod
-from memo import corpus, models, rag
-from memo import serve as serve_mod
-from memo import train as train_mod
-from memo.config import DEFAULT_PATH, load_config
-from memo.generate import generator, records, run
-from memo.llm import CachedClient, OllamaClient, make_client
+from citemind import ask as ask_mod
+from citemind import corpus, models, rag
+from citemind import serve as serve_mod
+from citemind import train as train_mod
+from citemind.config import DEFAULT_PATH, load_config
+from citemind.generate import generator, records, run
+from citemind.llm import CachedClient, OllamaClient, make_client
 
 CHUNKS_PATH = Path("data/corpus/chunks.jsonl")
 GEN_NUM_CTX = 16384  # pass 2 and 4 prompts list dozens of pairs
@@ -71,13 +71,13 @@ def models_cmd(
 
 @app.command()
 def prep() -> None:
-    """Clean and chunk the novel into data/corpus/chunks.jsonl."""
+    """Chunk the Markdown documents into data/corpus/chunks.jsonl."""
     cfg = load_config(DEFAULT_PATH).corpus
-    raw = Path(cfg.path)
-    if not raw.exists():
-        typer.echo(f"Missing {raw}. Download the novel there first (see README).", err=True)
+    folder = Path(cfg.path)
+    if not folder.is_dir():
+        typer.echo(f"Missing folder {folder}. Set corpus.path in config.yaml.", err=True)
         raise typer.Exit(1)
-    chunks = corpus.build_chunks(raw.read_text(), cfg.chunk_tokens, cfg.overlap_tokens)
+    chunks = corpus.build_chunks(folder, cfg.chunk_tokens, cfg.overlap_tokens)
     corpus.write_chunks(chunks, CHUNKS_PATH)
     typer.echo(f"Wrote {len(chunks)} chunks to {CHUNKS_PATH}")
 
@@ -100,13 +100,14 @@ def gen(
         int | None, typer.Option("--pass", min=1, max=5, help="Run only this pass.")
     ] = None,
     workers: Annotated[int, typer.Option(help="Parallel generator calls.")] = 1,
+    samples: Annotated[int, typer.Option(min=1, help="Pass 1 samples per chunk.")] = 1,
 ) -> None:
     """Generate question and answer pairs; writes data/qa/final.jsonl."""
     cfg = load_config(DEFAULT_PATH).generator
     client = CachedClient(make_client(cfg.backend, cfg.model, num_ctx=GEN_NUM_CTX))
     gen_ = generator.Generator(client, workers=workers)
     try:
-        report = run.run(gen_, corpus.read_chunks(CHUNKS_PATH), records.QA_DIR, pass_no)
+        report = run.run(gen_, corpus.read_chunks(CHUNKS_PATH), records.QA_DIR, pass_no, samples)
     except httpx.HTTPError as err:
         typer.echo(f"Generator call failed (rerun to resume): {err}", err=True)
         raise typer.Exit(1) from err
@@ -114,10 +115,18 @@ def gen(
 
 
 @app.command()
-def train() -> None:
+def train(
+    types: Annotated[
+        str | None,
+        typer.Option(help="Comma-separated pair types to train on, e.g. direct,indirect."),
+    ] = None,
+) -> None:
     """Train the Memory with LoRA on data/qa/final.jsonl and check recall."""
+    wanted = set(types.split(",")) if types else None
     try:
-        m = train_mod.run(load_config(DEFAULT_PATH), ask_mod.QA_PATH, ask_mod.RUNS_DIR)
+        m = train_mod.run(
+            load_config(DEFAULT_PATH), ask_mod.QA_PATH, ask_mod.RUNS_DIR, types=wanted
+        )
     except (ValueError, OSError, subprocess.CalledProcessError) as err:
         typer.echo(f"Training failed: {err}", err=True)
         raise typer.Exit(1) from err
@@ -162,19 +171,25 @@ def ask(
 
 
 @app.command("eval")
-def eval_cmd() -> None:
-    """Run all five systems over data/eval/questions.jsonl and write reports/<run_id>/."""
-    from memo import eval as eval_mod
+def eval_cmd(
+    # heldout is the final exam: never use it for tuning
+    split: Annotated[
+        str, typer.Option(help="tune or heldout. Heldout is the final exam.")
+    ] = "tune",
+) -> None:
+    """Run all five systems over data/eval/answers_<split>.jsonl and write reports/<run_id>/."""
+    from citemind import eval as eval_mod
 
     cfg = load_config(DEFAULT_PATH)
-    if not eval_mod.QUESTIONS_PATH.exists():
-        typer.echo(f"Missing {eval_mod.QUESTIONS_PATH}.", err=True)
+    path = eval_mod.eval_path(split)
+    if not path.exists():
+        typer.echo(f"Missing {path}.", err=True)
         raise typer.Exit(1)
     llm = CachedClient(make_client(cfg.executive.backend, cfg.executive.model, num_ctx=32768))
     base = CachedClient(make_client("ollama", eval_mod.base_ollama_name(cfg)))
     judge = CachedClient(make_client(cfg.eval.judge_backend, cfg.eval.judge_model))
     systems = eval_mod.build_systems(cfg, llm, base, OllamaClient(cfg.rag.embedding_model))
-    questions = eval_mod.load_questions()
+    questions = eval_mod.load_questions(path)
     out = eval_mod.run_eval(cfg, questions, systems, judge)
     typer.echo(f"Wrote {out / 'results.md'}")
 
@@ -182,6 +197,6 @@ def eval_cmd() -> None:
 @app.command()
 def ui() -> None:
     """Start the local demo page."""
-    from memo import ui as ui_mod  # imported here so other commands start without Gradio
+    from citemind import ui as ui_mod  # imported here so other commands start without Gradio
 
     ui_mod.serve(load_config(DEFAULT_PATH))

@@ -2,8 +2,8 @@ import subprocess
 
 import pytest
 
-from memo import serve, train
-from memo.config import load_config
+from citemind import serve, train
+from citemind.config import load_config
 from test_train import make_qa
 
 CFG = load_config()

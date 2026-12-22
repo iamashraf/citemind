@@ -4,7 +4,7 @@ import re
 from dataclasses import replace
 from typing import Any
 
-from memo.corpus import Chunk
+from citemind.corpus import Chunk
 
 from .generator import Generator, earlier_text, load_prompt
 from .records import QA, is_clean

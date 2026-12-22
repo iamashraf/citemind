@@ -5,8 +5,8 @@ from pathlib import Path
 
 import numpy as np
 
-from memo.corpus import Chunk, read_chunks
-from memo.llm import Embedder
+from citemind.corpus import Chunk, read_chunks
+from citemind.llm import Embedder
 
 CHUNKS_PATH = Path("data/corpus/chunks.jsonl")
 INDEX_PATH = Path("data/corpus/index.npz")

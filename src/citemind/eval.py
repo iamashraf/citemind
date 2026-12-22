@@ -2,7 +2,6 @@
 
 import json
 import random
-import re
 import statistics
 import subprocess
 import time
@@ -15,14 +14,15 @@ from typing import Any
 
 import httpx
 
-from memo import ask
-from memo.ask import Mode, ModeUnavailable
-from memo.config import DEFAULT_PATH, Config
-from memo.corpus import Chunk, read_chunks
-from memo.llm import Embedder, LLMClient
-from memo.models import load_memory_bases
+from citemind import ask
+from citemind.ask import Mode, ModeUnavailable
+from citemind.config import DEFAULT_PATH, Config
+from citemind.corpus import Chunk, read_chunks
+from citemind.generate.records import figures
+from citemind.llm import Embedder, LLMClient
+from citemind.models import load_memory_bases
 
-QUESTIONS_PATH = Path("data/eval/questions.jsonl")
+EVAL_DIR = Path("data/eval")
 JUDGE_PROMPT = Path("prompts/eval_judge.txt")
 REPORTS_DIR = Path("reports")
 SYSTEMS = {
@@ -30,27 +30,62 @@ SYSTEMS = {
     "B": "Memory single turn",
     "C": "MeMo structured",
     "D": "RAG baseline",
-    "E": "Upper bound (correct chapters pasted)",
+    "E": "Upper bound (correct documents pasted)",
 }
-TYPES = ["single_fact", "multi_step", "reverse_lookup", "unanswerable"]
+KINDS = [
+    "basic",
+    "constrained",
+    "advice",
+    "conflicting",
+    "regulated",
+    "past_period",
+    "near_miss",
+    "out_of_scope",
+]
+NOT_STATED = "Not stated in the documents."
 CATEGORIES = ["wrong_fact", "partial", "no_answer", "invented", "garbled"]
 SPOT_CHECK = 20
 
 System = Callable[[dict[str, Any]], dict[str, Any]]
 
 
-def load_questions(path: Path = QUESTIONS_PATH) -> list[dict[str, Any]]:
-    return [json.loads(line) for line in path.read_text().splitlines() if line]
+def eval_path(split: str) -> Path:
+    return EVAL_DIR / f"answers_{split}.jsonl"
+
+
+def load_questions(path: Path) -> list[dict[str, Any]]:
+    """Synapse records plus the fields the systems and judge use: type, gold_answer, chapters.
+
+    A references_<split>.jsonl file beside the questions gives the judge a full answer to compare
+    with; must_contain stays the strict score."""
+    refs_path = path.with_name(path.name.replace("answers_", "references_"))
+    refs = {}
+    if refs_path != path and refs_path.exists():
+        rows = (json.loads(line) for line in refs_path.read_text().splitlines() if line)
+        refs = {r["id"]: r["reference"] for r in rows}
+    questions = []
+    for line in path.read_text().splitlines():
+        if line:
+            q = json.loads(line)
+            q["type"] = q["kind"] if q["must_contain"] else "unanswerable"
+            q["gold_answer"] = refs.get(q["id"]) or "; ".join(q["must_contain"]) or NOT_STATED
+            q["chapters"] = q["docs"]
+            questions.append(q)
+    return questions
 
 
 def chapter_chunks(chunks: list[Chunk], chapters: list[str]) -> list[Chunk]:
-    """Chunks whose label 'CHAPTER II. TITLE' matches a numeral such as 'II'."""
+    """Chunks of the given documents (Chunk.chapter is the document stem)."""
+    return [c for c in chunks if c.chapter in chapters]
 
-    def numeral(label: str) -> str:
-        m = re.match(r"CHAPTER ([IVXLCDM]+)", label)
-        return m.group(1) if m else ""
 
-    return [c for c in chunks if numeral(c.chapter) in chapters]
+def contains_all(answer: str, must_contain: list[str]) -> bool:
+    """Plain substring match after lowercasing and collapsing whitespace."""
+
+    def norm(text: str) -> str:
+        return " ".join(text.lower().split())
+
+    return all(norm(m) in norm(answer) for m in must_contain)
 
 
 def _timed(fn: Callable[[], str]) -> tuple[str, int]:
@@ -76,7 +111,7 @@ def build_systems(
 
     def upper(q: dict[str, Any]) -> dict[str, Any]:
         if not ask.CHUNKS_PATH.exists():
-            raise ModeUnavailable("no chunks yet, run memo prep")
+            raise ModeUnavailable("no chunks yet, run citemind prep")
         picked = chapter_chunks(read_chunks(ask.CHUNKS_PATH), q["chapters"])
         excerpts = "\n\n".join(f"[{c.chapter}]\n{c.text}" for c in picked)
         messages = [
@@ -123,6 +158,23 @@ def judge(q: dict[str, Any], answer: str, judge_llm: LLMClient) -> dict[str, Any
     return {"verdict": "error", "category": "none", "reason": "judge output unusable", "raw": raw}
 
 
+def grade(q: dict[str, Any], answer: str, judge_llm: LLMClient) -> dict[str, Any]:
+    """Answerable: correct by substring or by the judge, since a right answer may be reworded.
+    Unanswerable: the judge decides. The substring result is kept as its own strict score."""
+    judged = judge(q, answer, judge_llm)
+    graded = {**judged, "judge_verdict": judged["verdict"], "substring": None}
+    if q["type"] != "unanswerable":
+        hit = contains_all(answer, q["must_contain"])
+        graded["substring"] = "correct" if hit else "incorrect"
+        if hit:
+            graded |= {"verdict": "correct", "category": "none"}
+        elif judged["verdict"] == "correct" and not (
+            figures(" ".join(q["must_contain"])) <= figures(answer)
+        ):
+            graded |= {"verdict": "incorrect", "category": "wrong_fact"}
+    return graded
+
+
 def run_system(
     name: str, system: System, questions: list[dict[str, Any]], judge_llm: LLMClient
 ) -> tuple[list[dict[str, Any]], str | None]:
@@ -131,17 +183,25 @@ def run_system(
     for q in questions:
         try:
             result = system(q)
-            graded = judge(q, result["answer"], judge_llm)
+            graded = grade(q, result["answer"], judge_llm)
         except ModeUnavailable as err:
             return [], err.reason
         except (httpx.HTTPError, ValueError) as err:  # one bad call must not lose the run
             result = {"answer": "", "trace": [], "model_calls": 0, "latency_ms": 0}
-            graded = {"verdict": "error", "category": "none", "reason": str(err), "raw": ""}
+            graded = {
+                "verdict": "error",
+                "judge_verdict": "error",
+                "substring": None,
+                "category": "none",
+                "reason": str(err),
+                "raw": "",
+            }
         rows.append(
             {
                 "system": name,
                 "id": q["id"],
                 "type": q["type"],
+                "kind": q["kind"],
                 "question": q["question"],
                 "gold_answer": q["gold_answer"],
                 "answer": result["answer"],
@@ -150,6 +210,8 @@ def run_system(
                 "latency_ms": result["latency_ms"],
                 "judge_raw": graded["raw"],
                 "verdict": graded["verdict"],
+                "judge_verdict": graded["judge_verdict"],
+                "substring": graded["substring"],
                 "failure_category": graded["category"],
                 "judge_reason": graded["reason"],
             }
@@ -192,7 +254,9 @@ def render_report(
     n_questions: int,
 ) -> str:
     base = results.get("A", [])
-    pad = " |" * (len(TYPES) + 4)
+    kinds = [k for k in KINDS if any(r["kind"] == k for rows in results.values() for r in rows)]
+    cols = [*kinds, "answerable", "unanswerable"]
+    pad = " |" * (len(cols) + 5)
     lines = [
         f"# Eval report {run_id}",
         "",
@@ -200,13 +264,18 @@ def render_report(
         f"- Judge: {cfg.eval.judge_backend} / {cfg.eval.judge_model}, prompt `{JUDGE_PROMPT}`",
         f"- Executive: {cfg.executive.backend} / {cfg.executive.model}",
         "- Accuracy is the share judged correct among graded answers. On unanswerable"
-        " questions correct means it said the book does not say.",
+        " questions correct means it said the documents do not say.",
+        "- An answerable question is correct if it holds every must_contain string or the judge"
+        " says it states the same fact and no expected figure is missing. The Substring"
+        " column is the strict match alone.",
         "- Headline leaves out answerable questions that system A got right.",
         "",
         "## Scores",
         "",
-        "| System | Headline | All | " + " | ".join(TYPES) + " | Invention | Latency ms | Calls |",
-        "| --- | --- | --- | " + " | ".join("---" for _ in TYPES) + " | --- | --- | --- |",
+        "| System | Headline | All | "
+        + " | ".join(cols)
+        + " | Substring (answerable) | Invention | Latency ms | Calls |",
+        "| --- | --- | --- | " + " | ".join("---" for _ in cols) + " | --- | --- | --- | --- |",
     ]
     for name, label in SYSTEMS.items():
         if name in skipped:
@@ -214,12 +283,15 @@ def render_report(
             continue
         rows = results[name]
         head = rows if name == "A" else headline_rows(rows, base)
-        per_type = [_rate([r for r in rows if r["type"] == t], "correct") for t in TYPES]
+        ans = [r for r in rows if r["type"] != "unanswerable"]
         unans = [r for r in rows if r["type"] == "unanswerable"]
+        per_col = [_rate([r for r in rows if r["kind"] == k], "correct") for k in kinds]
+        per_col += [_rate(ans, "correct"), _rate(unans, "correct")]
+        strict = _rate([{"verdict": r["substring"] or "error"} for r in ans], "correct")
         lines.append(
             f"| {name} {label} | {_rate(head, 'correct')} | {_rate(rows, 'correct')} | "
-            + " | ".join(per_type)
-            + f" | {_rate(unans, 'incorrect')} | {_mean(rows, 'latency_ms', 0)}"
+            + " | ".join(per_col)
+            + f" | {strict} | {_rate(unans, 'incorrect')} | {_mean(rows, 'latency_ms', 0)}"
             + f" | {_mean(rows, 'model_calls', 1)} |"
         )
     errors = {n: sum(r["verdict"] == "error" for r in rows) for n, rows in results.items()}

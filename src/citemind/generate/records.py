@@ -12,8 +12,9 @@ QA_DIR = Path("data/qa")
 # A question or answer that points at the source instead of standing alone.
 LEAK = re.compile(
     r"\bc_\d{2,}\b"
-    r"|\b(?:texts?|chapters?|excerpts?|narrator|author|novel|as mentioned)\b"
-    r"|\bthe passage (?:says|states|mentions)\b|\bthis passage\b",
+    r"|\b(?:excerpts?|as mentioned)\b"
+    r"|\bthe (?:passage|text) (?:says|states|mentions)\b|\bthis passage\b"
+    r"|\baccording to the text\b",
     re.I,
 )
 # A person or source named only by description, which cannot stand alone in a question.
@@ -56,6 +57,11 @@ class QA:
         return cls(
             d["id"], d["question"], d["answer"], QAType(d["type"]), d["source_chunks"], d["pass"]
         )
+
+
+def figures(text: str) -> set[float]:
+    """Every number written in digits, so "£1,000.00" and "1000" are the same figure."""
+    return {float(n.replace(",", "")) for n in re.findall(r"\d+(?:,\d{3})*(?:\.\d+)?", text)}
 
 
 def is_clean(question: str, answer: str) -> bool:

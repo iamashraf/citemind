@@ -8,11 +8,11 @@ from typing import Any
 
 import httpx
 
-from memo.config import Config, load_config
-from memo.executive import run_executive
-from memo.llm import Embedder, LLMClient, OllamaClient, make_client
-from memo.models import list_ollama_models
-from memo.rag import CHUNKS_PATH, INDEX_PATH, retrieve
+from citemind.config import Config, load_config
+from citemind.executive import run_executive
+from citemind.llm import Embedder, LLMClient, OllamaClient, make_client
+from citemind.models import list_ollama_models
+from citemind.rag import CHUNKS_PATH, INDEX_PATH, retrieve
 
 RAG_PROMPT = Path("prompts/rag_answer.txt")
 QA_PATH = Path("data/qa/final.jsonl")
@@ -35,11 +35,11 @@ class ModeUnavailable(Exception):
 def _unavailable(mode: Mode, cfg: Config | None = None) -> str | None:
     """Why a mode cannot run yet, or None when it can. Memory needs cfg to check Ollama."""
     if mode is Mode.RAG:
-        return None if CHUNKS_PATH.exists() else "no chunks yet, run memo prep"
+        return None if CHUNKS_PATH.exists() else "no chunks yet, run citemind prep"
     if mode is Mode.MEMORY:
         if cfg is not None and _memory_installed(cfg):
             return None
-        return "no trained Memory yet, run memo train and memo serve"
+        return "no trained Memory yet, run citemind train and citemind serve"
     if mode is Mode.MEME:
         return _meme_unavailable(cfg)
     return _meme_unavailable(cfg) or _unavailable(Mode.RAG)

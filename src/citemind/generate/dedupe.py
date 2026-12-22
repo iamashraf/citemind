@@ -5,7 +5,7 @@ import re
 from collections import defaultdict
 from pathlib import Path
 
-from .records import QA, read_qa, write_qa
+from .records import QA, figures, read_qa, write_qa
 
 THRESHOLD = 0.85  # Jaccard overlap of question words
 ANSWER_THRESHOLD = 0.5  # same-question pairs with less answer overlap are different facts
@@ -29,14 +29,17 @@ def dedupe(records: list[QA]) -> list[QA]:
     kept: list[QA] = []
     kept_words: list[frozenset[str]] = []
     kept_answers: list[frozenset[str]] = []
+    kept_figures: list[tuple[set[float], set[float]]] = []
     index: dict[str, list[int]] = defaultdict(list)
     for qa in records:
         w = words(qa.question)
         probe = sorted(w, key=lambda x: len(index[x]))[: len(w) - math.ceil(THRESHOLD * len(w)) + 1]
         near = {i for x in probe for i in index[x]}
         answer = words(qa.answer)
+        numbers = (figures(qa.question), figures(qa.answer))
         if any(
-            similar(w, kept_words[i], THRESHOLD)
+            numbers == kept_figures[i]
+            and similar(w, kept_words[i], THRESHOLD)
             and similar(answer, kept_answers[i], ANSWER_THRESHOLD)
             for i in near
         ):
@@ -46,6 +49,7 @@ def dedupe(records: list[QA]) -> list[QA]:
         kept.append(qa)
         kept_words.append(w)
         kept_answers.append(answer)
+        kept_figures.append(numbers)
     return kept
 
 

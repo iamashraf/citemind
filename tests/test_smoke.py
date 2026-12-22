@@ -1,8 +1,8 @@
 """One question through every available mode and the page build, with fakes and no browser."""
 
+from citemind import ask, ui
+from citemind.config import load_config
 from fakes import FakeEmbedder, FakeLLM
-from memo import ask, ui
-from memo.config import load_config
 
 CFG = load_config()
 

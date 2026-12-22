@@ -1,4 +1,4 @@
-"""Turn a Project Gutenberg text file into chapter-aware chunks."""
+"""Turn a folder of Markdown documents into chunks that keep their document name."""
 
 import json
 import math
@@ -6,11 +6,11 @@ import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-END_MARKER = re.compile(r"^\*\*\* END OF .*$", re.MULTILINE)
-CHAPTER_HEADING = re.compile(r"^CHAPTER [IVXLCDM]+\.?$")
-BRACKET_NOTE = re.compile(r"\[(?:Illustration|Transcriber)[^\]]*\]", re.IGNORECASE)
+import yaml
+
+FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+|(?<=[.!?][\"'])\s+")
-QUOTES = str.maketrans({"“": '"', "”": '"', "‘": "'", "’": "'"})
+INDEX_FILES = {"README.md"}  # folder indexes list the documents, they hold no content
 
 WORDS_PER_TOKEN = 0.75  # shortcut: no real tokenizer, so tokens ~ words / 0.75
 
@@ -27,37 +27,24 @@ def estimate_tokens(text: str) -> int:
     return math.ceil(len(text.split()) / WORDS_PER_TOKEN)
 
 
-def clean(raw: str) -> list[str]:
-    """Drop archive header, footer and front matter; return normalized paragraphs."""
-    text = raw.replace("\r\n", "\n").translate(QUOTES).replace("™", "")
-    if match := END_MARKER.search(text):
-        text = text[: match.start()]
-    text = BRACKET_NOTE.sub("", text)
-    text = re.sub(r"_([^_\n]+(?:\n[^_\n]+)*)_", r"\1", text)  # Gutenberg italics
-    paragraphs = [" ".join(p.split()) for p in re.split(r"\n\s*\n", text)]
-    paragraphs = [p for p in paragraphs if p]
-    start = next(i for i, p in enumerate(paragraphs) if CHAPTER_HEADING.match(p))
-    paragraphs = paragraphs[start:]
-    if paragraphs[-1].rstrip(".") == "THE END":
-        paragraphs.pop()
-    return paragraphs
+def version_line(raw: str) -> str:
+    """The front matter facts that tell two versions of a document apart, as one sentence."""
+    match = FRONT_MATTER.match(raw)
+    meta = yaml.safe_load(match.group(1)) if match else None
+    if not isinstance(meta, dict):
+        return ""
+    parts = []
+    if meta.get("effective_date"):
+        parts.append(f"Effective from {meta['effective_date']}.")
+    if meta.get("superseded_by"):
+        parts.append(f"Superseded by the document {meta['superseded_by']}.")
+    return " ".join(parts)
 
 
-def split_chapters(paragraphs: list[str]) -> list[tuple[str, list[str]]]:
-    """Group paragraphs under 'CHAPTER I. TITLE' labels; the title line is the heading's."""
-    chapters: list[tuple[str, list[str]]] = []
-    i = 0
-    while i < len(paragraphs):
-        if CHAPTER_HEADING.match(paragraphs[i]):
-            label = paragraphs[i]
-            if i + 1 < len(paragraphs) and paragraphs[i + 1].isupper():
-                i += 1
-                label = f"{label} {paragraphs[i]}"
-            chapters.append((label, []))
-        else:
-            chapters[-1][1].append(paragraphs[i])
-        i += 1
-    return chapters
+def paragraphs_of(raw: str) -> list[str]:
+    """Drop the YAML front matter; return whitespace-normalized paragraphs."""
+    text = FRONT_MATTER.sub("", raw.replace("\r\n", "\n"), count=1)
+    return [p for p in (" ".join(p.split()) for p in re.split(r"\n\s*\n", text)) if p]
 
 
 def chunk_paragraphs(paragraphs: list[str], size: int, overlap: int) -> list[str]:
@@ -104,12 +91,19 @@ def _trailing_sentences(paragraph: str, budget: int) -> list[str]:
     return [" ".join(picked)] if picked else []
 
 
-def build_chunks(raw: str, size: int, overlap: int) -> list[Chunk]:
+def build_chunks(folder: Path, size: int, overlap: int) -> list[Chunk]:
+    """Chunk every .md file in `folder`, in name order. `chapter` holds the document name."""
     chunks: list[Chunk] = []
-    for label, paragraphs in split_chapters(clean(raw)):
+    for path in sorted(folder.rglob("*.md")):
+        if path.name in INDEX_FILES:
+            continue
+        raw = path.read_text()
+        paragraphs = paragraphs_of(raw)
+        if version := version_line(raw):
+            paragraphs.insert(1, version)  # right under the title
         for text in chunk_paragraphs(paragraphs, size, overlap):
             n = len(chunks)
-            chunks.append(Chunk(f"c_{n + 1:04d}", label, n, text))
+            chunks.append(Chunk(f"c_{n + 1:04d}", path.stem, n, text))
     return chunks
 
 

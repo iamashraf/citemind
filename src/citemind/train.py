@@ -14,8 +14,9 @@ from typing import Any
 
 import yaml
 
-from memo.config import DEFAULT_PATH, Config
-from memo.generate.records import QA, read_qa
+from citemind.config import DEFAULT_PATH, Config
+from citemind.generate.dedupe import similar, words
+from citemind.generate.records import QA, read_qa
 
 Runner = Callable[..., Any]
 # (model path or HF id, adapter dir or None, system prompt, questions) -> one reply each
@@ -25,6 +26,7 @@ CHECK_SIZE = 100
 GATE = 0.8
 NEAR_F1 = 0.8  # token overlap that counts as the same answer
 VALID_FRACTION = 0.1
+SAME_FACT = 0.5  # question word overlap above which two rows can be phrasings of one fact
 
 
 def _tokens(text: str) -> list[str]:
@@ -43,19 +45,35 @@ def near_match(a: str, b: str) -> bool:
     return 2 * p * r / (p + r) >= NEAR_F1
 
 
+def _names(question: str) -> frozenset[str]:
+    """Capitalised words and numbers after the first word: which product, edition or amount."""
+    return frozenset(re.findall(r"\b[A-Z]\w*|\d[\d,.]*", question.partition(" ")[2]))
+
+
 def split(qa: list[QA]) -> tuple[list[QA], list[QA]]:
     """Hold out one phrasing of a fact, never the whole fact.
 
-    A fact is one answer over one set of source chunks. A fact with a single phrasing stays in
-    train. If no fact has two phrasings, valid repeats a few train rows so MLX still gets a file.
+    Rows share a fact only if they have the same answer, source chunks and names, and similar
+    question words: "Free" answers many different questions. If no fact has two phrasings, valid
+    repeats a few train rows so MLX still gets a file.
     """
+    # shortcut: word overlap cannot tell two near-identical questions apart; a fact id from
+    # generation would, if this ever loses facts again.
     facts: dict[tuple, list[QA]] = defaultdict(list)
     for r in qa:
-        facts[(tuple(sorted(r.source_chunks)), " ".join(_tokens(r.answer)))].append(r)
-    multi = [rows for rows in facts.values() if len(rows) > 1]
+        key = (tuple(sorted(r.source_chunks)), " ".join(_tokens(r.answer)), _names(r.question))
+        facts[key].append(r)
+    multi = []
+    for rows in facts.values():
+        for r in reversed(rows):
+            if any(
+                similar(words(r.question), words(s.question), SAME_FACT) for s in rows if s != r
+            ):
+                multi.append(r)
+                break
     rng = random.Random(0)
     rng.shuffle(multi)
-    held = [rows[-1] for rows in multi[: max(1, int(len(qa) * VALID_FRACTION))]]
+    held = multi[: max(1, int(len(qa) * VALID_FRACTION))]
     held_ids = {r.id for r in held}
     train = [r for r in qa if r.id not in held_ids]
     if not held:
@@ -115,7 +133,7 @@ def lora_command(cfg: Config, run_dir: Path, n_train: int) -> list[str]:
         "--data", str(run_dir / "data"),
         "--adapter-path", str(run_dir / "adapter"),
         "-c", str(run_dir / "mlx.yaml"),
-        "--fine-tune-type", "lora",
+        "--fine-tune-type", t.fine_tune_type,
         "--num-layers", "-1",
         "--mask-prompt",
         "--batch-size", str(t.batch_size),
@@ -171,10 +189,13 @@ def run(
     config_path: Path = DEFAULT_PATH,
     runner: Runner = subprocess.run,
     answerer: Answerer = mlx_answers,
+    types: set[str] | None = None,
 ) -> dict[str, Any]:
     qa = read_qa(qa_path) if qa_path.exists() else []
+    if types:  # train in phases: only these pair types
+        qa = [r for r in qa if r.type.value in types]
     if not qa:
-        raise ValueError(f"{qa_path} has no pairs, run memo gen first")
+        raise ValueError(f"{qa_path} has no pairs, run citemind gen first")
     run_dir = runs_dir / datetime.now().strftime("%Y%m%d-%H%M%S")
     run_dir.mkdir(parents=True)
     (run_dir / "config.yaml").write_text(config_path.read_text())
@@ -184,6 +205,7 @@ def run(
     with (run_dir / "train.log").open("w") as log:
         runner(cmd, stdout=log, stderr=subprocess.STDOUT, check=True)
     metrics = {"run": run_dir.name, "train_pairs": n_train, "valid_pairs": n_valid}
+    metrics["types"] = sorted(types) if types else "all"
     metrics |= recall_check(cfg, run_dir, qa, answerer)
     (run_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))
     return metrics

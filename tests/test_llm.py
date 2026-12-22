@@ -4,7 +4,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from memo.llm import MAX_REPLY_TOKENS, CachedClient, OllamaClient, OpenAIClient
+from citemind.llm import MAX_REPLY_TOKENS, CachedClient, OllamaClient, OpenAIClient
 
 
 class FakeClient:

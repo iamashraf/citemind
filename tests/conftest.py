@@ -1,7 +1,7 @@
 import pytest
 
-from memo import ask
-from memo.corpus import Chunk, write_chunks
+from citemind import ask
+from citemind.corpus import Chunk, write_chunks
 
 
 @pytest.fixture

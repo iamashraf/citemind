@@ -4,7 +4,7 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
-from memo.corpus import Chunk
+from citemind.corpus import Chunk
 
 from . import consolidate, cross, extract, surface, verify
 from .dedupe import build_final
@@ -22,7 +22,7 @@ def _to_verify(qa_dir: Path) -> list[QA]:
     return _read(qa_dir, 1) + (read_qa(merged) if merged.exists() else [])
 
 
-OPTIONAL = {2}  # skipped unless asked for with `memo gen --pass 2`
+OPTIONAL = {2}  # skipped unless asked for with `citemind gen --pass 2`
 
 
 # pass number -> function(gen, chunks, qa_dir) returning that pass's records
@@ -40,11 +40,13 @@ def counts(records: list[QA]) -> str:
     return f"{len(records)} ({', '.join(f'{t} {n}' for t, n in sorted(by_type.items()))})"
 
 
-def run(gen: Generator, chunks: list[Chunk], qa_dir: Path, only: int | None = None) -> list[str]:
+def run(
+    gen: Generator, chunks: list[Chunk], qa_dir: Path, only: int | None = None, samples: int = 1
+) -> list[str]:
     """Run one pass or all, rebuild final.jsonl, and return the report lines."""
     report = []
     for n in [only] if only else [n for n in PASSES if n not in OPTIONAL]:
-        records = PASSES[n](gen, chunks, qa_dir)
+        records = extract.run(gen, chunks, samples) if n == 1 else PASSES[n](gen, chunks, qa_dir)
         write_qa(qa_dir / f"pass{n}.jsonl", records)
         report.append(f"pass {n}: {counts(records)}")
         if n == 3:

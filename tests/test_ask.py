@@ -2,10 +2,10 @@ import json
 
 import pytest
 
+from citemind import ask
+from citemind.ask import Mode, ModeUnavailable
+from citemind.config import load_config
 from fakes import FakeEmbedder, FakeLLM, FnLLM
-from memo import ask
-from memo.ask import Mode, ModeUnavailable
-from memo.config import load_config
 
 CFG = load_config()
 

@@ -1,10 +1,14 @@
 import json
+from pathlib import Path
 
+import pytest
+
+from citemind.corpus import Chunk
+from citemind.generate import consolidate, cross, extract, surface, verify
+from citemind.generate.dedupe import dedupe
+from citemind.generate.generator import Generator
+from citemind.generate.records import QA, QAType, figures, is_clean
 from fakes import FnLLM
-from memo.corpus import Chunk
-from memo.generate import consolidate, cross, extract, surface, verify
-from memo.generate.generator import Generator
-from memo.generate.records import QA, QAType
 
 CHUNKS = [
     Chunk("c_0001", "CH 1", 0, "Hale found a key."),
@@ -26,7 +30,7 @@ def test_extract_asks_both_kinds_per_chunk_and_drops_leaks():
         if "follow from the passage" in prompt:
             return json.dumps({"qa_pairs": pairs(("Who owns the key?", "Hale"))})
         return json.dumps(
-            {"qa_pairs": pairs(("What did Hale find?", "A key"), ("In chapter 1?", "x"))}
+            {"qa_pairs": pairs(("What did Hale find?", "A key"), ("In this passage?", "x"))}
         )
 
     llm = FnLLM(reply)
@@ -35,6 +39,18 @@ def test_extract_asks_both_kinds_per_chunk_and_drops_leaks():
     assert [r.type for r in out[:2]] == [QAType.DIRECT, QAType.INDIRECT]
     assert len(out) == 2 * len(CHUNKS) and all(r.pass_no == 1 for r in out)
     assert out[0].id == "p1_000001" and out[0].source_chunks == ["c_0001"]
+
+
+def test_extract_samples_again_with_a_new_salt():
+    seeds = []
+
+    def reply(prompt, opts):
+        seeds.append(opts.get("seed"))
+        return json.dumps({"qa_pairs": pairs(("What did Hale find?", "A key"))})
+
+    llm = FnLLM(reply)
+    out = extract.run(Generator(llm), CHUNKS[:1], samples=2)
+    assert llm.calls == 4 and len(out) == 4 and len(set(seeds)) == 2
 
 
 def test_extract_gives_each_chunk_the_text_before_it():
@@ -49,6 +65,53 @@ def test_extract_gives_each_chunk_the_text_before_it():
     assert second and all("Hale found a key." in p.split("Passage:")[0] for p in second)
     first = [p for p in seen if "Hale found a key." in p.split("Passage:")[1]]
     assert all("(none)" in p.split("Passage:")[0] for p in first)
+
+
+def test_extract_gives_no_earlier_text_across_documents():
+    seen = []
+
+    def reply(prompt, opts):
+        seen.append(prompt)
+        return json.dumps({"qa_pairs": []})
+
+    extract.run(Generator(FnLLM(reply)), CHUNKS)
+    third = [p for p in seen if "Orme lost a ring." in p.split("Passage:")[1]]
+    assert third and all("(none)" in p.split("Passage:")[0] for p in third)
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "kept"),
+    [
+        ("2.75% of the amount", "2.99% of the amount", 2),
+        ("£3 for each cash withdrawal", "£5 for each cash withdrawal", 2),
+        ("£1,000 a day", "£1,000 per day", 1),
+    ],
+)
+def test_dedupe_never_merges_different_figures(first, second, kept):
+    q = "What is the cash fee abroad?"
+    assert len(dedupe([qa("a", q, first), qa("b", q, second)])) == kept
+
+
+@pytest.mark.parametrize(
+    ("answer", "clean"),
+    [
+        ("We send a text with a code.", True),
+        ("By text message.", True),
+        ("As mentioned in the passage.", False),
+        ("The text says so.", False),
+    ],
+)
+def test_leak_filter_allows_text_messages(answer, clean):
+    assert is_clean("How does Synapse Bank send a code?", answer) is clean
+
+
+def test_extract_prompt_examples_hold_no_corpus_figure():
+    corpus = " ".join(p.read_text() for p in Path("corpus/synapse-docs").rglob("*.md"))
+    for name in ("direct", "indirect"):
+        prompt = Path(f"prompts/gen_extract_{name}.txt").read_text()
+        assert "Orbit Saver" in prompt and not figures(prompt.split("£", 1)[1][:6]) & figures(
+            corpus
+        )
 
 
 def test_parse_merged_needs_two_valid_distinct_sources():
@@ -135,7 +198,7 @@ def test_verify_rejects_a_fix_that_leaks_the_source():
     def reply(prompt, opts):
         if "is_self_contained" in prompt:
             return json.dumps({"is_self_contained": "VAGUE" not in prompt})
-        return json.dumps({"question": "In chapter 1?", "answer": "a"})
+        return json.dumps({"question": "In this passage?", "answer": "a"})
 
     out = verify.run(Generator(FnLLM(reply)), CHUNKS, [qa("p1_000001", "VAGUE q", "a")])
     assert out == []
@@ -147,7 +210,7 @@ def test_verify_fixes_a_pair_that_leaks_the_source():
             return json.dumps({"is_self_contained": True})
         return json.dumps({"question": "Fixed", "answer": "a"})
 
-    out = verify.run(Generator(FnLLM(reply)), CHUNKS, [qa("p1_000001", "In chapter 1?", "a")])
+    out = verify.run(Generator(FnLLM(reply)), CHUNKS, [qa("p1_000001", "In this passage?", "a")])
     assert [r.question for r in out] == ["Fixed"]
 
 

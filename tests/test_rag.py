@@ -1,8 +1,8 @@
 import numpy as np
 
+from citemind import rag
+from citemind.corpus import Chunk, write_chunks
 from fakes import FakeEmbedder
-from memo import rag
-from memo.corpus import Chunk, write_chunks
 
 
 def make_chunks(path, texts):
