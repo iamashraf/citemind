@@ -5,6 +5,7 @@ calibrate.load_questions refuses it.
 """
 
 import json
+import re
 from pathlib import Path
 
 from paraphrases import ANSWERABLE, NEAR_MISS, OUT_OF_SCOPE
@@ -15,10 +16,15 @@ from citemind.provider.snapshot import read_folder
 from citemind.provider.spans import normalise, split_spans
 
 OUT = Path(__file__).parent / "data" / "questions.jsonl"
+NEAR_DUPLICATE = 0.5  # token Jaccard with a tune question: at or above, a paraphrase is dropped
 
 
 def key(span) -> str:
     return f"{span.doc_id}#s{span.n}"
+
+
+def tokens(text: str) -> set[str]:
+    return set(re.findall(r"[a-z0-9]+", text.lower()))
 
 
 def build(corpus: Path, tune: Path) -> tuple[list[dict], dict]:
@@ -29,10 +35,15 @@ def build(corpus: Path, tune: Path) -> tuple[list[dict], dict]:
         for s in split_spans(r)
         if s.labels and s.labels <= LABELS and not s.superseded_by
     ]
-    rows, dropped, seen = [], 0, set()
+    succ = {r.id: r.superseded_by for r in records if r.superseded_by}
+    rows, seen = [], set()
+    info = {"dropped_no_gold_span": 0, "dropped_no_gold_in_docs": 0, "narrowed_rows": 0,
+            "remapped_superseded_rows": 0, "dropped_near_duplicate_paraphrases": 0}  # fmt: skip
+    tune_tokens = []
     for q in load_questions(tune):
         text = " ".join(q["question"].lower().split())
         seen.add(text)
+        tune_tokens.append(tokens(text))
         if not q["must_contain"]:
             kind = q["kind"] if q["kind"] in ("near_miss", "out_of_scope") else None
             if kind:
@@ -42,13 +53,22 @@ def build(corpus: Path, tune: Path) -> tuple[list[dict], dict]:
                 )  # fmt: skip
             continue
         needles = [normalise(t).casefold() for t in q["must_contain"]]
-        gold = [key(s) for s in spans if all(n in normalise(s.text).casefold() for n in needles)]
-        if not gold:
-            dropped += 1  # no visible span holds the answer: not answerable here
+        holds = [s for s in spans if all(n in normalise(s.text).casefold() for n in needles)]
+        if not holds:
+            info["dropped_no_gold_span"] += 1  # no visible span holds the answer: not answerable
             continue
+        # a superseded gold doc maps to the document that replaced it: only that one is ranked
+        docs = sorted({succ.get(d, d) for d in q["docs"]})
+        info["remapped_superseded_rows"] += docs != sorted(q["docs"])
+        gold = [key(s) for s in holds if s.doc_id in docs]  # the gold span lives in a gold doc
+        if not gold:
+            info["dropped_no_gold_in_docs"] += 1
+            continue
+        info["narrowed_rows"] += len(gold) < len(holds)
         rows.append(
             {"id": q["id"], "kind": "answerable", "source": "tune", "question": q["question"],
-             "tune_kind": q["kind"], "gold_docs": q["docs"], "gold_spans": gold, "near_doc": None}
+             "tune_kind": q["kind"], "gold_docs": sorted({g.rsplit("#", 1)[0] for g in gold}),
+             "gold_spans": gold, "near_doc": None}
         )  # fmt: skip
     para = []
     for i, (question, doc, heading) in enumerate(ANSWERABLE, 1):
@@ -67,11 +87,15 @@ def build(corpus: Path, tune: Path) -> tuple[list[dict], dict]:
     if dups := [p[2] for p in para if " ".join(p[2].lower().split()) in seen]:
         raise ValueError(f"paraphrases duplicate tune questions: {dups}")
     for kind, id_, question, docs, gold, near in para:
+        q = tokens(question)
+        if any(len(q & t) / len(q | t) >= NEAR_DUPLICATE for t in tune_tokens):
+            info["dropped_near_duplicate_paraphrases"] += 1
+            continue
         rows.append(
             {"id": id_, "kind": kind, "source": "paraphrase", "question": question,
              "gold_docs": docs, "gold_spans": gold, "near_doc": near}
         )  # fmt: skip
-    return rows, {"dropped_no_gold_span": dropped}
+    return rows, info
 
 
 def main() -> None:

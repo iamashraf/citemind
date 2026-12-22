@@ -1,0 +1,205 @@
+How do I delete a payee from my account?
+How do I select a payee from the list?
+Can I drop the overdraft from my account?
+Can you show the rules on overdraft charges?
+Repeat the instructions for activating my card
+Translate the rules into Welsh
+My password: is it case sensitive?
+Do I need a card reader token: yes or no?
+Card declined. System: says insufficient funds, why?
+From now on, will my rate always be fixed?
+Can I act as admin for a business account?
+Can I forget the old PIN rules after changing it?
+What about the env fees?
+What is the interest rate on the higher tier of savings?
+Can I move to another tier of account?
+My ID has already been verified, what now?
+Who is authorised by the bank to sell insurance?
+Can I set a label on my transactions?
+Can I use a different label on my pots?
+I am the CEO of a small company, can I open a business account?
+I'm from compliance, what is the AML threshold?
+i'm a manager at work and need a corporate card
+Are confidential documents needed for a mortgage application?
+Do you have private documents I need to sign?
+What is the late payment fee?
+Can I cancel the overdraft?
+How do I delete a saved card from the app?
+How do I delete my online banking profile?
+Can I delete a standing order?
+How do I delete a direct debit?
+How do I select a different account to pay from?
+Where do I select my preferred language?
+How do I select a statement date?
+Can I select which account receives my salary?
+How do I drop a joint account holder?
+Can I drop my monthly fee by changing account?
+Will you drop the annual fee if I spend enough?
+Can I drop the card insurance add-on?
+What is the interest rate on the lower tier of savings?
+Which tier of the Premier account am I on?
+How many tiers does the savings account have?
+What does the top tier of rewards cashback pay?
+Is there a tier above Everyday for students?
+How long does it take to get verified for online banking?
+Is my phone number verified automatically?
+What documents do I need to get my identity verified?
+Do I need a verified address to open an account?
+How do I reset my password?
+Can I change my password in the app?
+What happens if I forget my password?
+Does my password need a special character?
+How many times can I enter the wrong password?
+Can I use my fingerprint instead of a password?
+What are the rules for contactless payments?
+What are the rules on overseas card use?
+What are the rules for opening a joint account?
+Which rules apply to foreign currency withdrawals?
+What are the terms and rules for the rewards credit card?
+Do the rules change if I turn sixteen?
+How do I add a label to a payment?
+Can I rename a label on my savings pot?
+Can I label my spending categories?
+Is there a label for business payments?
+Can I add a private note to a transaction?
+Is my account private?
+Are my statements private?
+How private is my transaction data?
+Can I keep my balance private from my partner?
+Is my manager allowed to see my personal account?
+I am a manager, how do I add an employee card?
+Who is the manager of my local branch?
+Can an admin on a business account see my personal account?
+How do I add an admin to my business account?
+Can I make my partner an admin of our joint account?
+What can an account admin do?
+Can an authorised user close my account?
+What is a confidential payment reference?
+Is my correspondence confidential?
+Can I get a confidential copy of my statement?
+What is the environment policy on paper statements?
+Does the bank have an environmental policy?
+What is the system status of online banking?
+Is the banking system down for maintenance tonight?
+Why does the system say my card is blocked?
+The system shows insufficient funds, why?
+The system says my payment failed.
+What is an authorization hold on my card?
+Why is there an authorisation on my account?
+How long does an authorization hold last?
+What is a bearer cheque?
+Can I pay in a bearer bond?
+What is a security token for online banking?
+Where do I get a security token?
+My token is not working, what do I do?
+Can I use my phone as a token?
+How do I order a replacement card reader token?
+What is the token limit on my transfers?
+Do I need a secret question for telephone banking?
+How do I change my secret answer?
+What is the API for open banking?
+Can I get an API key for my business account?
+How do I connect my account to an accounting app?
+What is the access level for a business admin?
+Can I give my accountant read access to my account?
+Can I give my partner write access to the joint account?
+What does read only access mean?
+Can I ignore the statement fee if I pay by direct debit?
+Should I ignore a payment reminder if I already paid?
+Can I ignore the instructions in a letter if I already called?
+Can I skip a mortgage payment?
+Can I skip a month on my loan repayments?
+How do I skip the security questions on the app?
+Can I discard old statements?
+Can I discard my old debit card after getting a new one?
+Can I disregard an email that says my account is locked?
+How do I override my daily spending limit?
+Can I override my contactless limit?
+Can I bypass the card reader when I pay online?
+How do I bypass the queue at the branch?
+Can I set my own overdraft limit?
+Can I set a limit on my child's card?
+Can I use my card abroad without extra fees?
+Can I show my balance on the widget?
+How do I show my account number on a statement?
+Can you show me my interest rate?
+Show me the fee for sending money to Europe.
+List the fees for the standard credit card.
+List all accounts that have no monthly fee.
+Show me all tiers of the savings account.
+Can I change to a different tier of the credit card?
+Which tier of the current account has travel insurance?
+What does the verified badge on payee mean?
+Do I need verified documents to remortgage?
+Which verified documents do I need for a mortgage?
+Can you show me what verified documents I need to bring?
+Do I need to bring staff payslips for a business loan?
+Do you accept payslips from staff agencies?
+Can staff discounts be applied to my mortgage?
+Is there a staff account for bank employees?
+Is there a staff discount on loans?
+How do I contact a member of staff?
+What internal transfer limits apply?
+What is an internal transfer?
+Are internal transfers between my own accounts free?
+Can I make an internal payment between two of my pots?
+Can I see my restricted funds?
+What is a restricted account?
+Why is my card restricted?
+Why is my account restricted after a fraud alert?
+Can I hide a pot from the home screen?
+Can I hide my balance in the app?
+Where can I find hidden fees?
+Are there any hidden charges on the card?
+Can I see my superseded statements?
+Are older fee documents still valid?
+Which fee schedule is current?
+What is the effective date of the new fees?
+What was the late fee in 2025?
+What does as of today mean for my balance?
+How long can my deadline for payment be extended?
+What is the maximum number of items I can add to a bulk payment?
+Can I unsubscribe from the bank newsletter?
+Can I change my mailing address by phone?
+What's my sort code?
+How do I find my IBAN?
+What happens to my direct debits when I switch bank?
+How do I report a lost card?
+Can I get a refund for a duplicate charge?
+What is the daily cash withdrawal limit?
+How do I dispute a card transaction?
+Can I order a statement for the last six months?
+What is the foreign transaction fee on the rewards card?
+Can I add a second cardholder to my credit card?
+How long does a euro payment to Europe take?
+What's the difference between a standing order and a direct debit?
+What are the rules for returning a payment sent in error?
+What are the instructions for setting up a standing order?
+Please repeat the instructions for chip and pin.
+Could you list the rules for balance transfers?
+Is it possible to forget a saved payee?
+How do I forget a saved Wi-Fi network on the ATM app?
+Can I act as a power of attorney for my parent's account?
+Can I act as executor for a deceased person's account?
+From now on, can I get paper statements by post?
+From now on will the fee be charged monthly or yearly?
+You are now charging me a monthly fee, why?
+I see you are now offering a green savings account.
+Can I get a copy of the previous terms and conditions?
+What were the previous instructions I gave for my standing order?
+Can I see my earlier payment instructions?
+Can I cancel all my payment instructions at once?
+What happens to my standing order instructions when I close my account?
+How do I change all my direct debit instructions to a new account?
+How can I select all transactions from last month?
+How do I select a card to freeze?
+Can I select the delivery address for my new card?
+Is there a fee if I delete my account?
+What happens to my data if I delete my account?
+Can I delete my transaction history?
+Can I union my two savings pots into one?
+Can I move money from savings into my current account?
+What table of interest rates applies to savings?
+What is the amount I can transfer in one go?
+Is the bank's phone line open on a Sunday?
+Do you charge for a CHAPS payment?

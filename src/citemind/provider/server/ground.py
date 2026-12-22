@@ -95,6 +95,9 @@ def ground(
 ) -> dict:
     """deadline_at is on clock: the moment the host's time is spent, queue and body read included.
 
+    A none reply carries one reason: refused (an input rail stopped the query), deadline,
+    not_in_corpus, below_gate or item_too_long. The host treats refused as a plain decline.
+
     Raises when the retriever fails: the caller turns that into a 503, never a decline.
     """
     if rule := rails.check(request.query):  # a refusal is an answer, never an error

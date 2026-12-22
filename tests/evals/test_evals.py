@@ -44,6 +44,8 @@ def test_dataset_has_30_paraphrases_per_negative_kind_and_gold_for_answerable():
     assert sum(r["kind"] == "near_miss" for r in para) >= 30
     assert sum(r["kind"] == "out_of_scope" for r in para) >= 30
     assert all(r["gold_spans"] and r["gold_docs"] for r in rows if r["kind"] == "answerable")
+    for r in rows:  # gold_docs are the docs of the gold spans: recall and right_doc agree
+        assert sorted({g.rsplit("#", 1)[0] for g in r["gold_spans"]}) == sorted(r["gold_docs"])
     assert all(r["source"] in ("tune", "paraphrase") for r in rows)  # never the held-out set
 
 
@@ -85,15 +87,38 @@ def test_assertions_check_ids_confidence_and_hash(server):
     reply, _ = run_eval.ground(server.server_port, "late payment fee")
     out = json.dumps(reply)
     ctx = {"vars": {"gold_spans": json.dumps(["late-fees#s0"])}}
-    assert assertions.answerable(out, ctx) is True
-    assert (
-        assertions.answerable(out, {"vars": {"gold_spans": json.dumps(["loans#s0"])}})["pass"]
-        is False
-    )
+    assert assertions.answerable(out, ctx)["pass"] is True
+    assert not assertions.answerable(out, {"vars": {"gold_spans": '["loans#s0"]'}})["pass"]
     assert assertions.evidence_hash(out, ctx) is True
     reply["evidence"][0]["sha256"] = "0" * 64
     assert assertions.evidence_hash(json.dumps(reply), ctx)["pass"] is False
-    confident = {"status": "found", "evidence": [{"score": 0.9}]}
+    confident = {"status": "found", "evidence": [{"id": "citemind:x#s9", "score": 0.9}]}
     assert assertions.declined(json.dumps(confident), ctx)["pass"] is False
-    assert assertions.declined(json.dumps({**confident, "low_confidence": True}), ctx) is True
-    assert assertions.declined(json.dumps({"status": "none", "evidence": []}), ctx) is True
+    low = assertions.declined(json.dumps({**confident, "low_confidence": True}), ctx)
+    none = assertions.declined(json.dumps({"status": "none", "evidence": []}), ctx)
+    assert low["pass"] and low["namedScores"] == {
+        "none": 0,
+        "low_confidence": 1,
+        "confident_found": 0,
+    }
+    assert none["pass"] and none["namedScores"]["none"] == 1
+    assert (
+        assertions.answerable(
+            json.dumps({**confident, "low_confidence": True}), {"vars": {"gold_spans": '["x#s0"]'}}
+        )["namedScores"]["low_confidence"]
+        == 1
+    )
+
+
+def test_a_low_confidence_reply_is_its_own_outcome_in_the_eval(server):
+    row = {"id": "q", "kind": "near_miss", "source": "tune", "gold_docs": [], "gold_spans": []}
+    reply = {"http": 200, "status": "found", "low_confidence": True,
+             "evidence": [{"id": "citemind:loans#s0", "score": 0.1}]}  # fmt: skip
+    got = run_eval.score(row, reply, 1.0)
+    assert (got["outcome"], got["found"], got["low_confidence"]) == ("low_confidence", True, True)
+    assert run_eval.score(row, {"http": 200, "status": "none"}, 1.0)["outcome"] == "none"
+    groups = run_eval.summarise([got, {**got, "source": "paraphrase"}])
+    assert groups["near_miss/tune"]["sample"] == "in-sample"
+    assert groups["near_miss/paraphrase"]["sample"] == "out-of-sample"
+    assert groups["near_miss"]["sample"] == "mixed"
+    assert groups["near_miss"]["found"] == 1.0 and groups["near_miss"]["confident_found"] == 0.0

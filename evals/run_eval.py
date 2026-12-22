@@ -5,6 +5,13 @@
   uv run python evals/run_eval.py --serve    start the provider and wait, for promptfoo
 
 Reads the thresholds from config.yaml and changes none. Writes evals/results/<date>.json.
+
+Three outcomes per question: none, low_confidence (found, first score under low_confidence_score)
+and confident_found. An answerable row is scored on found (either found outcome); a negative row
+fails on confident_found, and its found rate (low_confidence included) is reported beside it.
+The tune rows are in-sample: min_score and low_confidence_score were calibrated on them. Only the
+paraphrase rows are out-of-sample, and the answerable ones were written from section headings, so
+they are easier than real questions.
 """
 
 import argparse
@@ -30,6 +37,7 @@ HERE = Path(__file__).parent
 TOKEN = "eval-token"  # noqa: S105  a throwaway for a server on loopback
 FAKE_GATES = (0.15, 0.30)  # min_score, low_confidence_score: arbitrary, the fake is not nomic
 EVIDENCE_KEY = re.compile(r"^[^:]+:(.+?)(?:@\d{4}-\d{2}-\d{2})?#s(\d+)$")
+SAMPLE = {"tune": "in-sample", "paraphrase": "out-of-sample"}  # a kind-only group is "mixed"
 BODY = {"labels": ["public", "verified"], "deadline_ms": 2000}
 
 
@@ -68,13 +76,15 @@ def ground(port: int, query: str) -> tuple[dict, float]:
 
 def score(row: dict, reply: dict, ms: float) -> dict:
     found = reply.get("status") == "found"
+    low = found and bool(reply.get("low_confidence"))
     keys = [span_key(e["id"]) for e in reply.get("evidence", [])]
     gold = set(row["gold_spans"])
     docs = [k.rsplit("#", 1)[0] for k in keys]
     return {
         "id": row["id"], "kind": row["kind"], "source": row["source"], "ms": ms,
         "http": reply["http"], "status": reply.get("status"), "reason": reply.get("reason"),
-        "found": found, "low_confidence": found and bool(reply.get("low_confidence")),
+        "found": found, "low_confidence": low,
+        "outcome": ("low_confidence" if low else "confident_found") if found else "none",
         "top_score": reply["evidence"][0]["score"] if found else None,
         "recall3": bool(gold & set(keys[:3])), "recall5": bool(gold & set(keys[:5])),
         "doc1": bool(docs and docs[0] in row["gold_docs"]),
@@ -95,7 +105,8 @@ def summarise(scored: list[dict]) -> dict:
         n = len(rows)
         ms = [r["ms"] for r in rows]
         out[name] = {
-            "n": n, "found": rate(rows, lambda r: r["found"]),
+            "sample": SAMPLE.get(name.partition("/")[2], "mixed"), "n": n,
+            "found": rate(rows, lambda r: r["found"]),
             "low_confidence": rate(rows, lambda r: r["low_confidence"]),
             "confident_found": rate(rows, lambda r: r["found"] and not r["low_confidence"]),
             "p50_ms": round(float(np.percentile(ms, 50)), 1),
@@ -112,12 +123,17 @@ def summarise(scored: list[dict]) -> dict:
 
 def table(groups: dict) -> str:
     cols = ["n", "found", "lowconf", "confid", "r@3", "r@5", "doc@1", "p50ms", "p95ms"]
-    head = f"{'group':<26}" + "".join(f"{c:>8}" for c in cols)
+    head = f"{'group':<42}" + "".join(f"{c:>8}" for c in cols)
     lines = [head]
-    for name, g in groups.items():
+    # out-of-sample first: the headline is the paraphrase rows, the tune rows are in-sample
+    order = sorted(groups, key=lambda n: (groups[n]["sample"] != "out-of-sample", n))
+    for name in order:
+        g = groups[name]
         keys = ("n", "found", "low_confidence", "confident_found", "recall@3", "recall@5")
         keys += ("right_doc@1", "p50_ms", "p95_ms")
-        lines.append(f"{name:<26}" + "".join(f"{g.get(k, '-'):>8}" for k in keys))
+        lines.append(
+            f"{name + ' [' + g['sample'] + ']':<42}" + "".join(f"{g.get(k, '-'):>8}" for k in keys)
+        )
     return "\n".join(lines)
 
 
@@ -141,11 +157,16 @@ def main() -> None:
     result = {
         "date": date.today().isoformat(), "embedder": "fake" if args.fake else "nomic-embed-text",
         "min_score": p.min_score, "low_confidence_score": p.low_confidence_score,
+        "note": "tune rows are in-sample; only the paraphrase rows are out-of-sample",
         "groups": groups, "questions": scored,
     }  # fmt: skip
     out = HERE / "results" / f"{result['date']}{'-fake' if args.fake else ''}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(result, indent=1))
+    print(
+        "answerable: scored on found (confid = found without low_confidence); "
+        "near_miss and out_of_scope: FAIL = confid, found includes low_confidence"
+    )
     print(table(groups), f"\nmin_score={p.min_score} low_confidence_score={p.low_confidence_score}")
     print(f"wrote {out}")
 

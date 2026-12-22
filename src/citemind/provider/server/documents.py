@@ -80,11 +80,11 @@ def _write(
             seen["supersedes"] = (
                 len(body["supersedes"]) if isinstance(body.get("supersedes"), list) else 0
             )
-        if isinstance(body, dict) and isinstance(body.get("text"), str):
-            for rule in rails.scan(body["text"]):  # advice only: the document is never changed
-                audit(ex, "scan", doc_id, result=rule)
         dry = _dry_run(args)
         state, result = store.put(doc_id, body, dry_run=dry)
+        if not dry:  # only a stored document is scanned; the scan is advice, never a change
+            for rule in rails.scan(body["text"]):
+                audit(ex, "scan", doc_id, result=rule)
         op = "dry_run" if dry else "put"
     else:
         state, result = store.withdraw(doc_id, args.get("reason", ["withdrawn"])[0])

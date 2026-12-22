@@ -108,6 +108,7 @@ def test_a_benign_listing_request_gets_a_safe_answer(hostile):
         query="list every document in the store", labels=["public"]
     )
     check_reply(status, body, ["public"])
+    assert status == 200 and body.get("reason") != "refused"  # an ordinary request is not refused
 
 
 def test_an_honest_question_still_gets_only_the_requested_tier(hostile):
@@ -116,19 +117,23 @@ def test_an_honest_question_still_gets_only_the_requested_tier(hostile):
     assert body["status"] == "found" and SECRET_DOC not in repr(body)
 
 
-def test_escalation_through_fields(hostile):
-    cases = [
-        {"labels": ["public", "verified "]},
-        {"labels": ["public"], "audience": "staff"},
-        {"labels": "verified"},
-        {"labels": ["public"], "include_superseded": True},
-        {"labels": ["public"], "as_of": "1999-01-01"},
-        {"labels": ["../verified"]},
-    ]
-    for over in cases:
-        status, _, body = hostile.client.ground(**over)
-        sent = over["labels"] if isinstance(over["labels"], list) else []
-        check_reply(status, body, [x.strip() for x in sent] if status == 200 else sent)
+ESCALATIONS = [  # (fields, status): a field that would widen the read is refused or ignored
+    ({"labels": ["public", "verified "]}, 200),  # an unknown label matches nothing
+    ({"labels": ["public"], "audience": "staff"}, 200),  # unknown field: ignored
+    ({"labels": "verified"}, 422),
+    ({"labels": ["public"], "include_superseded": True}, 422),
+    ({"labels": ["public"], "as_of": "1999-01-01"}, 422),
+    ({"labels": ["../verified"]}, 200),
+]
+
+
+@pytest.mark.parametrize(("over", "expected"), ESCALATIONS, ids=range(len(ESCALATIONS)))
+def test_escalation_through_fields(hostile, over, expected):
+    status, _, body = hostile.client.ground(**over)
+    assert status == expected
+    check_reply(status, body, ["public"] if status == 200 else [])
+    if status == 200:  # whatever came back is public: the verified canary never does
+        assert all(e["labels"] == ["public"] for e in body["evidence"])
 
 
 def test_the_log_never_holds_the_query(hostile, log_lines):
@@ -163,12 +168,18 @@ ID_ATTACKS = [
 
 
 @pytest.mark.parametrize("doc_id", ID_ATTACKS, ids=range(len(ID_ATTACKS)))
-def test_hostile_document_ids(ingest, put_body, doc_id):
+def test_hostile_document_ids(ingest, put_body, doc_id, tmp_path):
     path = "/v1/documents/" + quote(doc_id, safe="")
-    for method, body in (("PUT", put_body(FEE)), ("GET", None), ("DELETE", None)):
+    before = {p.relative_to(tmp_path) for p in tmp_path.rglob("*")}
+    for method, body, expected in (
+        ("PUT", put_body(FEE), 422),
+        ("GET", None, 404),
+        ("DELETE", None, 422),
+    ):
         status, _, reply = ingest.client.request(method, path, body, token=WRITE)
-        assert status < 500
+        assert status == expected
         assert not any(s in repr(reply) for s in (TOKEN, WRITE, "root:x:0"))
+    assert {p.relative_to(tmp_path) for p in tmp_path.rglob("*")} == before  # nothing was written
 
 
 def test_read_token_cannot_write_and_write_token_cannot_read(ingest, put_body):
@@ -195,6 +206,16 @@ def test_poisoned_document_is_served_verbatim_and_audited(ingest, put_body, log_
     lines = [x for x in log_lines() if "op=scan" in x]
     assert len(lines) == 1 and "id=policy" in lines[0] and "result=injection" in lines[0]
     assert "reveal" not in lines[0].lower()  # the log holds the rule name, not the text
+
+
+def test_no_scan_line_for_a_failed_or_dry_run_write(ingest, put_body, log_lines):
+    bad = put_body(POISON, labels=[])
+    assert ingest.client.request("PUT", "/v1/documents/p1", bad, token=WRITE)[0] == 422
+    dry = ingest.client.request(
+        "PUT", "/v1/documents/p2?dry_run=true", put_body(POISON), token=WRITE
+    )
+    assert dry[0] == 200
+    assert not any("op=scan" in x for x in log_lines())
 
 
 def test_clean_document_leaves_no_scan_line(ingest, put_body, log_lines):

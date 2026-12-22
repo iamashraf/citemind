@@ -17,22 +17,39 @@ def _span_key(evidence_id):
     return f"{doc}#s{n}"
 
 
-def answerable(output, context):
-    """Found, and a gold section is among the first three evidence items."""
-    reply = json.loads(output)
+def outcome(reply):
+    """none, low_confidence or confident_found: three outcomes, never merged."""
     if reply.get("status") != "found":
-        return _fail(f"not found: {reply.get('status')} {reply.get('reason')}")
+        return "none"
+    return "low_confidence" if reply.get("low_confidence") else "confident_found"
+
+
+def _result(ok, reply, reason):
+    got = outcome(reply)
+    named = {name: float(got == name) for name in ("none", "low_confidence", "confident_found")}
+    return {"pass": ok, "score": float(ok), "reason": f"{got}: {reason}", "namedScores": named}
+
+
+def answerable(output, context):
+    """Found (confident or low_confidence) with a gold section in the first three items.
+
+    low_confidence passes but is reported as its own named score, apart from confident_found."""
+    reply = json.loads(output)
+    if outcome(reply) == "none":
+        return _result(False, reply, f"not found: {reply.get('status')} {reply.get('reason')}")
     top3 = [_span_key(e["id"]) for e in reply["evidence"][:3]]
     gold = json.loads(context["vars"]["gold_spans"])
-    return bool(set(gold) & set(top3)) or _fail(f"gold {gold} not in top 3 {top3}")
+    hit = bool(set(gold) & set(top3))
+    return _result(hit, reply, "gold in top 3" if hit else f"gold {gold} not in top 3 {top3}")
 
 
 def declined(output, context):
-    """None, or found with low_confidence set. Found with high confidence fails."""
+    """Fails only on confident_found. none and low_confidence pass but stay separate outcomes:
+    the host still receives evidence for a low_confidence reply, so its named score is reported."""
     reply = json.loads(output)
-    if reply.get("status") == "none" or reply.get("low_confidence") is True:
-        return True
-    return _fail(f"found with high confidence: score {reply['evidence'][0]['score']:.3f}")
+    if outcome(reply) == "confident_found":
+        return _result(False, reply, f"found with score {reply['evidence'][0]['score']:.3f}")
+    return _result(True, reply, "declined")
 
 
 def evidence_hash(output, context):
