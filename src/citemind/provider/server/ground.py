@@ -86,7 +86,7 @@ def _evidence(hit: Hit) -> dict:
     }
 
 
-def ground(
+def _ground(
     retriever: Retriever,
     request: GroundRequest,
     cfg: Provider,
@@ -142,3 +142,22 @@ def ground(
     if low is not None and evidence[0]["score"] < low:
         extra["low_confidence"] = True
     return _reply(retriever, cfg, "found", evidence=evidence, **extra)
+
+
+def ground(
+    retriever: Retriever,
+    request: GroundRequest,
+    cfg: Provider,
+    deadline_at: float,
+    clock: Callable[[], float] = time.monotonic,
+) -> dict:
+    """Answer one request and log its outcome for shadow comparison: ids, never the query."""
+    reply = _ground(retriever, request, cfg, deadline_at, clock)
+    log.info(
+        "ground status=%s reason=%s low=%s ids=%s",
+        reply["status"],
+        reply.get("reason", "-"),
+        bool(reply.get("low_confidence")),
+        ",".join(e["id"] for e in reply.get("evidence", [])) or "-",
+    )
+    return reply
