@@ -15,6 +15,13 @@ def found(store, embedder, query="late payment fee", labels=ALL) -> list[str]:
     return [h.document_id for h in ret.search(query, labels, 5, 1.0)]
 
 
+def tree(store) -> dict[str, bytes]:
+    root = store.disk.root
+    return {
+        str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()
+    }
+
+
 def rejected(call) -> tuple[int, str, str | None]:
     with pytest.raises(Rejected) as err:
         call()

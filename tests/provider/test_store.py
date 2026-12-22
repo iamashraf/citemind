@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from kit import ALL, FEE, LOAN, found, rejected
+from kit import ALL, FEE, LOAN, found, rejected, tree
 
 from citemind.provider import store as store_module
 from citemind.provider.ingest_record import record_sha256
@@ -179,15 +179,25 @@ def test_i5_size_limits(make_store, put_body):
     assert store.put("a", put_body(at_limit, revision=2, labels=["public"]))[1] == "applied"
 
 
-def test_i5_dry_run_checks_everything_and_stores_nothing(make_store, put_body, counting):
+def test_i5_dry_run_embeds_once_and_stores_nothing(make_store, put_body, counting):
     store = make_store(emb=counting)
-    emb = counting
-    seen, version = len(emb.texts), store.snapshot.index_version
+    seen, version, before = len(counting.texts), store.snapshot.index_version, tree(store)
     state, result = store.put("fees", put_body(), dry_run=True)
-    assert result == "valid" and state["record_sha256"] and state["content_sha256"]
+    assert result == "valid" and state["record_sha256"] and state["state"] == "indexed"
+    assert len(counting.texts) > seen  # a real scratch build embeds
     assert store.get("fees") is None and store.snapshot.index_version == version
-    assert len(emb.texts) == seen
+    assert tree(store) == before
     assert rejected(lambda: store.put("fees", put_body(labels=[]), dry_run=True))[2] == "labels"
+    real, _ = store.put("fees", put_body())
+    assert real["index_version"] == state["index_version"]  # the dry run predicted it
+
+
+def test_dry_run_of_an_unchanged_doc_embeds_nothing(make_store, put_body, counting):
+    store = make_store(emb=counting)
+    store.put("fees", put_body())
+    seen, before = len(counting.texts), tree(store)
+    assert store.put("fees", put_body(), dry_run=True)[1] == "valid"
+    assert len(counting.texts) == seen and tree(store) == before
 
 
 def test_i6_labels_and_visibility(make_store, embedder, put_body):
@@ -229,6 +239,12 @@ def test_embed_failure_is_503_and_leaves_the_live_snapshot(make_store, embedder,
     store.embedder = type("Down", (), {"model": embedder.model, "embed": staticmethod(down)})()
     assert rejected(lambda: store.put("loans", put_body(LOAN)))[:2] == (503, "unavailable")
     assert store.snapshot.index_version == version and store.get("loans") is None
+    before = tree(store)
+    assert rejected(lambda: store.put("loans", put_body(LOAN), dry_run=True))[:2] == (
+        503,
+        "unavailable",
+    )
+    assert store.snapshot.index_version == version and tree(store) == before
     store.embedder = embedder
     assert store.put("loans", put_body(LOAN))[1] == "applied"
 

@@ -23,7 +23,9 @@ from citemind.provider.ingest_record import (
     max_spans,
     parse_put,
     record_sha256,
+    room,
     to_record,
+    tomb_room,
     valid_id,
 )
 from citemind.provider.snapshot import Snapshot, derive, embed_spans, snapshot_of
@@ -34,7 +36,6 @@ log = logging.getLogger("citemind.provider")
 WAIT_S = 10.0  # how long a write waits for the lock before 503 busy
 EMBED_TIMEOUT_S = 30.0  # one deadline for all the embedding of one PUT
 WRITE_EMBEDS = 2  # PUTs that may embed at once: their own slots, never the ground path's
-TOMBSTONES_PER_DOCUMENT = 10  # tombstones kept, per allowed document
 PAGE = 100
 REASONS = ("withdrawn", "unrouted")
 ENTRY_KEYS = ("revision", "content_sha256", "labels", "effective_date", "tags", "supersedes")
@@ -156,17 +157,6 @@ class DocumentStore:
             return self._state(doc_id, entry, snap.index_version)
         return None
 
-    def _room(self, doc_id: str, old: list[str]) -> None:
-        live = {i for i, e in self._manifest.items() if e["state"] == "indexed"}
-        if len((live - set(old)) | {doc_id}) > self.max_documents:
-            raise Rejected(413, "too_large", "documents")
-        self._tomb_room(set(old))
-
-    def _tomb_room(self, new: set[str]) -> None:
-        gone = {i for i, e in self._manifest.items() if e["state"] == "withdrawn"}
-        if len(gone | new) > TOMBSTONES_PER_DOCUMENT * self.max_documents:
-            raise Rejected(413, "too_large", "documents")  # tombstones are final: capped
-
     def _embed(self, doc_id: str, spans: list[Span]) -> np.ndarray:
         snap = self.snapshot
         known = {
@@ -184,8 +174,8 @@ class DocumentStore:
     def put(self, doc_id: str, body: object, dry_run: bool = False) -> tuple[dict, str]:
         """Apply one edition: (state, "applied" | "noop" | "valid"), or raise Rejected.
 
-        supersedes withdraws the named ids in the same commit. A dry run runs every check and
-        splits the spans, but does not embed and stores nothing.
+        supersedes withdraws the named ids in the same commit. A dry run is a real scratch build
+        (same embed slot, deadline, span cap, errors) that stores and swaps nothing.
         """
         rec = parse_put(doc_id, body, self.allowed, self.max_bytes, self._manifest)
         sha = record_sha256(rec)
@@ -194,9 +184,8 @@ class DocumentStore:
         if len(spans) > self.max_spans:  # before any embedding
             raise Rejected(413, "too_many_spans", "text")
         entry = {k: rec[k] for k in ENTRY_KEYS} | {"record_sha256": sha}
-        if dry_run:
-            self._room(doc_id, rec["supersedes"])
-            return self._state(doc_id, entry, self.snapshot.index_version), "valid"
+        if repeat and dry_run:
+            return repeat, "valid"
         if repeat:
             if self._published is not self.snapshot:  # an earlier on_change failed: retry it
                 with self._writer():
@@ -206,9 +195,19 @@ class DocumentStore:
         old = rec["supersedes"]
         with self._writer():
             if repeat := self._current(doc_id, rec, sha):
+                if dry_run:
+                    return repeat, "valid"
                 self._publish()
                 return repeat, "noop"
-            self._room(doc_id, old)
+            room(self._manifest, doc_id, old, self.max_documents)
+            if dry_run:
+                snap = derive(self.snapshot, frozenset({doc_id, *old}), spans, vectors, self.model)
+                now = {
+                    "state": "indexed",
+                    "updated_at": stamp(),
+                    "applied_index_version": snap.index_version,
+                }
+                return self._state(doc_id, entry | now, snap.index_version), "valid"
 
             def edit(m: dict, version: str) -> None:
                 now = stamp()
@@ -239,7 +238,7 @@ class DocumentStore:
                 return self._now(doc_id), "noop"
             gone = {"id": doc_id, "revision": 0, "state": "unrouted"}
             if reason == "withdrawn":
-                self._tomb_room({doc_id})
+                tomb_room(self._manifest, {doc_id}, self.max_documents)
 
             def edit(m: dict, version: str) -> None:
                 if reason == "unrouted":

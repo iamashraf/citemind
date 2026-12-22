@@ -3,7 +3,7 @@
 import threading
 import time
 
-from kit import ALL, found, rejected
+from kit import ALL, found, rejected, tree
 
 from citemind.provider import store as store_module
 from citemind.provider.server.retriever import SnapshotRetriever
@@ -21,6 +21,9 @@ def test_m3_too_many_spans_is_refused_before_any_embedding(make_store, put_body,
     assert rejected(lambda: store.put("big", big)) == want
     assert rejected(lambda: store.put("big", big, dry_run=True)) == want
     assert counting.texts == [] and store.get("big") is None
+    version, before = store.snapshot.index_version, tree(store)
+    assert rejected(lambda: store.put("big", big, dry_run=True)) == want
+    assert store.snapshot.index_version == version and tree(store) == before
     assert store.put("ok", put_body(sections(1)))[1] == "applied"
 
 

@@ -164,3 +164,19 @@ def to_record(rec: dict) -> DocumentRecord:
         rec["id"], rec["text"], frozenset(rec["labels"]), rec["effective_date"],
         tags=tuple(rec["tags"]), revision=rec["revision"],
     )  # fmt: skip
+
+
+TOMBSTONES_PER_DOCUMENT = 10  # tombstones kept, per allowed document
+
+
+def tomb_room(manifest: dict[str, dict], new: set[str], max_documents: int) -> None:
+    gone = {i for i, e in manifest.items() if e["state"] == "withdrawn"}
+    if len(gone | new) > TOMBSTONES_PER_DOCUMENT * max_documents:
+        raise Rejected(413, "too_large", "documents")  # tombstones are final: capped
+
+
+def room(manifest: dict[str, dict], doc_id: str, old: list[str], max_documents: int) -> None:
+    live = {i for i, e in manifest.items() if e["state"] == "indexed"}
+    if len((live - set(old)) | {doc_id}) > max_documents:
+        raise Rejected(413, "too_large", "documents")
+    tomb_room(manifest, set(old), max_documents)

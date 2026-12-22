@@ -168,7 +168,9 @@ def test_dry_run_stores_nothing(ingest, put_body):
     status, _, body = server.client.request(
         "PUT", "/v1/documents/fees?dry_run=true", put_body(), token=WRITE
     )
-    assert status == 200 and body["valid"] is True and body["index_version"] == before
+    assert status == 200 and body["valid"] is True
+    assert body["index_version"] != before  # the would-be version, not the live one
+    assert server.client.request("GET", "/v1/capabilities")[2]["index_version"] == before
     assert server.client.request("GET", "/v1/documents/fees", token=WRITE)[0] == 404
     bad = put_body(labels=[])
     assert (
