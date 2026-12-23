@@ -70,7 +70,7 @@ def error_body(code: str, field: str | None = None, request_id: str | None = Non
     body: dict = {"error": code}
     if field:
         body["field"] = field
-    if code in ("busy", "unavailable"):
+    if code in ("busy", "overloaded", "unavailable"):
         body["retry_after_ms"] = RETRY_MS
     if request_id:
         body["request_id"] = request_id
@@ -163,7 +163,7 @@ def capabilities(
         # the typed scope guard, visible: its actions and how often each rule fired
         "scope": {"enabled": cfg.scope.enabled, "actions": dict(cfg.scope.actions)},
         "scope_hits": scope_hits(),
-        # no admission queue: a full provider answers 429 busy at once, so nothing waits or is shed
+        # no admission queue: a full provider answers 429 overloaded at once, nothing waits
         "load": {
             "queue_depth": 0,
             "queue_max": 0,

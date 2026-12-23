@@ -20,7 +20,7 @@ Not applicable to citemind, with the reason:
   E-30, E-31, E-37  asynchronous providers only (supports.ingest_async is false here).
   E-32, E-33, E-42-E-44, E-56-E-61  host behaviour: a provider has nothing to run.
   E-47, E-55        S11 load shedding: IN SCOPE (capabilities.load is declared) but NOT BUILT.
-                    citemind has no admission queue and answers 429 busy at its concurrency
+                    citemind has no admission queue and answers 429 overloaded at its concurrency
                     limit, so these two cases fail by design. The static zeros in load also make
                     citemind look idle to any load-based routing.
 """

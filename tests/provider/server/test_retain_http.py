@@ -111,3 +111,23 @@ def test_a_retain_put_over_http_keeps_a_and_a_past_question_finds_it(ingest, put
     }
     assert ids() == {"b"} and ids(include_superseded=True) == {"a", "b"}
     assert ids(as_of="2025-06-01") == {"a"}
+
+
+def test_a_retained_superseded_edition_can_be_withdrawn(ingest, put_body):  # noqa: F811
+    server = ingest()
+    assert put(server, "a", put_body, effective_date="2025-01-01")[0] == 200
+    put(server, "b", put_body, FEE_B, supersedes=["a"], keep_superseded=True,
+        effective_date="2026-01-01")  # fmt: skip
+    version = lambda: server.client.request("GET", "/v1/capabilities")[2]["index_version"]  # noqa: E731
+    before = version()
+    status, _, gone = server.client.request("DELETE", "/v1/documents/a", token=WRITE)
+    assert (status, gone["state"]) == (200, "withdrawn") and version() != before
+    got = server.client.request("GET", "/v1/documents/a", token=WRITE)[2]
+    assert got["state"] == "withdrawn"
+    ids = lambda **view: {  # noqa: E731
+        e["document_id"] for e in server.client.ground(query=QUERY, **view)[2]["evidence"]
+    }
+    assert ids() == {"b"} and ids(include_superseded=True) == {"b"}
+    assert ids(as_of="2025-06-01") == set()
+    again = put(server, "a", put_body, effective_date="2025-01-01", revision=2)
+    assert (again[0], again[2]["error"]) == (409, "withdrawn")

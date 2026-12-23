@@ -126,7 +126,7 @@ class Handler(FirstReadGuard, BaseHTTPRequestHandler):
                 return self._fail(413, "too_large", "body")
             return self._fail(400 if field == "body" else 422, "invalid", field)
         if not self.srv.slots.acquire(blocking=False):
-            return self._fail(429, "busy")
+            return self._fail(429, "overloaded")
         try:
             # deadline_ms is the time left when the host sent it: queue and body read count
             deadline_at = self.received + request.deadline_ms / 1000

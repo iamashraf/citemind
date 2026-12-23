@@ -86,7 +86,7 @@ def test_s2_concurrency_cap_returns_429_with_retry_after(serve):
     for _ in range(2):
         assert ret.entered.acquire(timeout=5)  # both slots are held inside search
     status, headers, body = srv.client.ground()
-    assert (status, body["error"], headers["Retry-After"]) == (429, "busy", "1")
+    assert (status, body["error"], headers["Retry-After"]) == (429, "overloaded", "1")
     assert srv.client.request("GET", "/v1/capabilities")[0] == 200  # reads are not capped
     ret.gate.set()
     for w in workers:
