@@ -2,6 +2,7 @@
 
   uv run python evals/run_eval.py            nomic-embed-text through Ollama (embeddings only)
   uv run python evals/run_eval.py --fake     deterministic fake embedder, for CI
+  uv run python evals/run_eval.py --data evals/data/fresh3.jsonl   fresh3, writes <date>-fresh3.json
   uv run python evals/run_eval.py --serve    start the provider and wait, for promptfoo
   uv run python evals/run_eval.py --answerability   also load provider.answerability (needs Ollama)
 
@@ -25,6 +26,7 @@ import time
 from dataclasses import replace
 from datetime import date
 from http.client import HTTPConnection
+from operator import itemgetter
 from pathlib import Path
 
 import numpy as np
@@ -42,7 +44,8 @@ HERE = Path(__file__).parent
 TOKEN = "eval-token"  # noqa: S105  a throwaway for a server on loopback
 FAKE_GATES = (0.15, 0.30)  # min_score, low_confidence_score: arbitrary, the fake is not nomic
 EVIDENCE_KEY = re.compile(r"^[^:]+:(.+?)(?:@\d{4}-\d{2}-\d{2})?#s(\d+)$")
-SAMPLE = {"tune": "in-sample", "paraphrase": "out-of-sample"}  # a kind-only group is "mixed"
+SAMPLE = {"tune": "in-sample", "paraphrase": "out-of-sample", "fresh3": "out-of-sample"}
+NEGATIVE = ("near_miss", "out_of_scope")  # past_period rows are reported on their own
 GATE_SAMPLE = {"tune": "in-sample", "paraphrase": "in-sample (gate)"}  # trained on the document
 GENERATED = HERE.parent / "data" / "provider" / "answerability-work" / "questions.json"
 BODY = {"labels": ["public", "verified"], "deadline_ms": 2000}
@@ -92,7 +95,8 @@ def score(row: dict, reply: dict, ms: float) -> dict:
     gold = set(row["gold_spans"])
     docs = [k.rsplit("#", 1)[0] for k in keys]
     return {
-        "id": row["id"], "kind": row["kind"], "source": row["source"], "ms": ms,
+        "id": row["id"], "kind": row["kind"], "source": row["source"],
+        "subtype": row.get("subtype"), "ms": ms,
         "http": reply["http"], "status": reply.get("status"), "reason": reply.get("reason"),
         "found": found, "low_confidence": low,
         "outcome": ("low_confidence" if low else "confident_found") if found else "none",
@@ -106,35 +110,61 @@ def rate(rows: list[dict], f) -> float:
     return round(sum(f(r) for r in rows) / len(rows), 3)
 
 
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """Wilson score interval for k of n at 95%: honest at small n and at the 0 and 1 ends."""
+    if not n:
+        return 0.0, 1.0
+    p = k / n
+    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return round(float(max(centre - half, 0.0)), 3), round(float(min(centre + half, 1.0)), 3)
+
+
+def interval(rows: list[dict], f) -> list[float]:
+    return list(wilson(sum(bool(f(r)) for r in rows), len(rows)))
+
+
+def is_confident(r: dict) -> bool:
+    return r["found"] and not r["low_confidence"]
+
+
 def summarise(scored: list[dict], sample: dict = SAMPLE) -> dict:
+    """Groups: kind, kind/source and kind:subtype. A group of one source takes its sample."""
     groups: dict[str, list[dict]] = {}
     for s in scored:
-        for name in (s["kind"], f"{s['kind']}/{s['source']}"):
+        names = [s["kind"], f"{s['kind']}/{s['source']}"]
+        names += [f"{s['kind']}:{s['subtype']}"] if s.get("subtype") else []
+        for name in names:
             groups.setdefault(name, []).append(s)
     out = {}
     for name, rows in sorted(groups.items()):
-        n = len(rows)
         ms = [r["ms"] for r in rows]
+        sources = {r["source"] for r in rows}
         out[name] = {
-            "sample": sample.get(name.partition("/")[2], "mixed"), "n": n,
-            "found": rate(rows, lambda r: r["found"]),
-            "low_confidence": rate(rows, lambda r: r["low_confidence"]),
-            "confident_found": rate(rows, lambda r: r["found"] and not r["low_confidence"]),
+            "sample": sample.get(next(iter(sources)), "mixed") if len(sources) == 1 else "mixed",
+            "n": len(rows),
+            "found": rate(rows, itemgetter("found")),
+            "found_ci": interval(rows, itemgetter("found")),
+            "low_confidence": rate(rows, itemgetter("low_confidence")),
+            "confident_found": rate(rows, is_confident),
+            "confident_found_ci": interval(rows, is_confident),
             "p50_ms": round(float(np.percentile(ms, 50)), 1),
             "p95_ms": round(float(np.percentile(ms, 95)), 1),
         }  # fmt: skip
         if name.startswith("answerable"):
-            out[name] |= {
-                "recall@3": rate(rows, lambda r: r["recall3"]),
-                "recall@5": rate(rows, lambda r: r["recall5"]),
-                "right_doc@1": rate(rows, lambda r: r["doc1"]),
-            }
+            for key, field in (
+                ("recall@3", "recall3"),
+                ("recall@5", "recall5"),
+                ("right_doc@1", "doc1"),
+            ):
+                get = itemgetter(field)
+                out[name] |= {key: rate(rows, get), f"{key}_ci": interval(rows, get)}
     return out
 
 
 def negatives_line(scored: list[dict]) -> str:
     """Negatives: promptfoo passes none and low_confidence, so say how they split."""
-    neg = [s for s in scored if s["kind"] != "answerable"]
+    neg = [s for s in scored if s["kind"] in NEGATIVE]
     n = len(neg) or 1
     counts = {o: sum(s["outcome"] == o for s in neg) for o in ("none", "low_confidence")}
     confident = len(neg) - sum(counts.values())
@@ -155,7 +185,7 @@ def overlap(rows: list[dict], generated: list[dict]) -> dict:
 
 def table(groups: dict, gate: bool = False) -> str:
     cols = ["n", "found", "lowconf", "confid", "r@3", "r@5", "doc@1", "p50ms", "p95ms"]
-    head = f"{'group':<42}" + "".join(f"{c:>8}" for c in cols)
+    head = f"{'group':<46}" + "".join(f"{c:>8}" for c in cols) + "  found 95% CI"
     lines = [head]
     if gate:
         lines.insert(0, "every row is in-sample for the gate (document level): it trained on all")
@@ -165,9 +195,8 @@ def table(groups: dict, gate: bool = False) -> str:
         g = groups[name]
         keys = ("n", "found", "low_confidence", "confident_found", "recall@3", "recall@5")
         keys += ("right_doc@1", "p50_ms", "p95_ms")
-        lines.append(
-            f"{name + ' [' + g['sample'] + ']':<42}" + "".join(f"{g.get(k, '-'):>8}" for k in keys)
-        )
+        cells = "".join(f"{g.get(k, '-'):>8}" for k in keys)
+        lines.append(f"{name + ' [' + g['sample'] + ']':<46}{cells}  {g['found_ci']}")
     return "\n".join(lines)
 
 
@@ -210,7 +239,8 @@ def main() -> None:
         "generated_overlap": made, "groups": groups, "questions": scored,
     }  # fmt: skip
     tag = "-fake" if args.fake else "-answerability" if args.answerability else ""
-    out = HERE / "results" / f"{result['date']}{tag}.json"
+    stem = "" if args.data.stem == "questions" else f"-{args.data.stem}"
+    out = HERE / "results" / f"{result['date']}{stem}{tag}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(result, indent=1))
     print(

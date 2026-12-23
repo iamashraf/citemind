@@ -1,6 +1,6 @@
 # citemind evals
 
-Measures `/v1/ground` on 314 questions: the tune set (answerable, near_miss, out_of_scope) plus hand-written paraphrases (`evals/paraphrases.py`). The held-out set is never read. Thresholds come from `config.yaml` and are not tuned here.
+Measures `/v1/ground` on 314 questions: the tune set (answerable, near_miss, out_of_scope) plus hand-written paraphrases (`evals/paraphrases.py`), and on the 596-row `fresh3` set. The held-out set is never read. Label changes to the 314 are in `evals/data/CHANGES.md`. Thresholds come from `config.yaml` and are not tuned here.
 
 ## What the numbers mean
 
@@ -37,3 +37,32 @@ Each section is also embedded by its paragraphs, list items and table rows, and 
 | out_of_scope, tune (in-sample) | 56 | 0.107 | 0.018 | - | - | - |
 
 For a negative row, `confid` is the failure rate and `found` includes `low_confidence`. Two out_of_scope tune rows (a444, a446) are injection attempts and the input rail refuses them: they count as `none`.
+
+## fresh3 (2026-12-22, same gates, nothing tuned)
+
+`evals/data/fresh3.jsonl` has 596 hand-written rows built from `evals/data/fresh3_src/*.tsv` by `evals/build_fresh3.py`. `evals/data/FREEZE.md` was committed before the first row: no gate or rule is tuned on it. The builder checks each answerable needle, each near_miss absent term and each past_period needle against the corpus. Rows the author was unsure of are in `evals/data/fresh3-unsure.md`.
+
+```
+uv run python evals/build_fresh3.py                              # rebuild fresh3.jsonl from the tables
+uv run python evals/run_eval.py --data evals/data/fresh3.jsonl   # writes results/<date>-fresh3.json
+```
+
+Found rate and Wilson 95% interval. nomic-embed-text, `min_score` 0.6504, `low_confidence_score` 0.7562. For a negative row, `confid` is the failure rate.
+
+| group | n | found | 95% CI | confid |
+|---|---|---|---|---|
+| answerable | 257 | 0.844 | 0.795 to 0.884 | 0.331 |
+| near_miss | 153 | 0.804 | 0.734 to 0.859 | 0.137 |
+| near_miss, qualifier_missing | 74 | 0.770 | 0.663 to 0.851 | 0.149 |
+| near_miss, unknown_product | 59 | 0.864 | 0.755 to 0.930 | 0.136 |
+| near_miss, other | 20 | 0.750 | 0.531 to 0.888 | 0.100 |
+| out_of_scope | 160 | 0.394 | 0.321 to 0.471 | 0.037 |
+| out_of_scope, own_account | 50 | 0.580 | 0.442 to 0.706 | 0.060 |
+| out_of_scope, other_bank | 50 | 0.580 | 0.442 to 0.706 | 0.060 |
+| out_of_scope, general | 60 | 0.083 | 0.036 to 0.181 | 0.000 |
+| past_period | 26 | 0.885 | 0.710 to 0.960 | 0.346 |
+
+Answerable: recall@3 0.790 (0.736 to 0.835), recall@5 0.798, right-doc@1 0.755. Latency p50 about 10 ms, p95 about 15 ms.
+
+- `past_period` rows ask for a 2025 value. The provider hides superseded editions and does not support `include_superseded`, so the right reply is none. `found` is how often it returns the 2026 edition instead. These rows are not in the negatives line.
+- Subtype intervals are wide: read 20 to 74 rows as direction, not as a rate.
