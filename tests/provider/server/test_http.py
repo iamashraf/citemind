@@ -73,7 +73,7 @@ def test_query_over_limit_is_422_not_413(serve):
     assert serve().client.ground(query="x" * 301)[0] == 422
 
 
-def test_s2_concurrency_cap_returns_429_with_retry_after(serve):
+def test_s2_concurrency_cap_returns_503_overloaded_with_retry_after(serve):
     ret = FakeRetriever([hit(1, 0.9)])
     ret.gate = threading.Event()
     srv = serve(ret=ret, max_concurrency=2)
@@ -86,7 +86,8 @@ def test_s2_concurrency_cap_returns_429_with_retry_after(serve):
     for _ in range(2):
         assert ret.entered.acquire(timeout=5)  # both slots are held inside search
     status, headers, body = srv.client.ground()
-    assert (status, body["error"], headers["Retry-After"]) == (429, "overloaded", "1")
+    assert (status, body["error"], headers["Retry-After"]) == (503, "overloaded", "1")
+    assert body["retry_after_ms"] == 1000
     assert srv.client.request("GET", "/v1/capabilities")[0] == 200  # reads are not capped
     ret.gate.set()
     for w in workers:

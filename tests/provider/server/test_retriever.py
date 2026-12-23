@@ -52,7 +52,7 @@ def test_stalled_embed_ends_at_the_deadline_and_frees_the_slot(serve, write_docs
         max_concurrency=1,
     )
     stalling.stall = 30.0
-    for _ in range(2):  # the second would be 429 if the first still held the one slot
+    for _ in range(2):  # the second would be 503 if the first still held the one slot
         start = time.monotonic()
         status, _, body = srv.client.ground(deadline_ms=200)
         assert (status, body["status"], body["reason"]) == (200, "none", "deadline")

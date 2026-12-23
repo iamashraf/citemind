@@ -163,7 +163,7 @@ def capabilities(
         # the typed scope guard, visible: its actions and how often each rule fired
         "scope": {"enabled": cfg.scope.enabled, "actions": dict(cfg.scope.actions)},
         "scope_hits": scope_hits(),
-        # no admission queue: a full provider answers 429 overloaded at once, nothing waits
+        # no admission queue: a full provider answers 503 overloaded at once, nothing waits
         "load": {
             "queue_depth": 0,
             "queue_max": 0,
