@@ -196,8 +196,8 @@ def test_an_erasure_keeps_no_text_hash(chain):
     entry = store.get("runbook-v1")
     hashes = (entry["record_sha256"], entry["content_sha256"])
     do(store, "runbook-v1", reason="erasure")
-    for name in ("manifest.json", purge_ledger.NAME):
-        held = (store.disk.root / name).read_text()
+    for path in (store.disk.root / "manifest.json", purge_ledger.path_of(store.disk.root)):
+        held = path.read_text()
         assert not any(h in held for h in hashes)
 
 
@@ -235,6 +235,32 @@ def test_a_restore_from_a_backup_is_purged_again(chain, make_store, cached, embe
     assert purged_keys <= stored_keys(root)
     store = make_store(emb=cached())
     assert_purged(store, embedder, purged_keys)
+
+
+def test_restoring_the_whole_store_dir_cannot_bring_a_purged_edition_back(
+    chain, make_store, cached, embedder, tmp_path
+):
+    store = chain()
+    root, backup = store.disk.root, tmp_path / "backup"
+    purged_keys = keys_of(store, "runbook-v1")
+    shutil.copytree(root, backup, ignore=shutil.ignore_patterns(".lock"))
+    do(store, "runbook-v1")
+    store.close()
+    shutil.rmtree(root)
+    shutil.copytree(backup, root)  # the whole dir, as an operator restores it
+    assert purged_keys <= stored_keys(root)
+    store = make_store(emb=cached())
+    assert_purged(store, embedder, purged_keys)
+
+
+def test_a_ledger_in_the_old_place_is_read_and_moved(chain):
+    store = chain()
+    do(store, "runbook-v1")
+    root, new = store.disk.root, purge_ledger.path_of(store.disk.root)
+    shutil.move(new, root / purge_ledger.NAME)
+    assert "runbook-v1" in purge_ledger.load(root)
+    purge_ledger.save(root, purge_ledger.load(root))
+    assert new.exists() and not (root / purge_ledger.NAME).exists()
 
 
 def test_a_purged_middle_edition_keeps_the_chain_dates_and_links(chain, embedder, put_body):

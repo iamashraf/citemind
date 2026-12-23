@@ -12,8 +12,8 @@ A kill after any step is completed by replay() and settle() on the next start, b
 A record that never reached step 2 is pending: its id refuses PUTs, and a retry or a restart
 checks it again, so it can never purge an edition that became current meanwhile.
 A corpus id keeps its source .md under corpus.path, which the provider never writes: its text
-reads hidden until the operator deletes the file. An ingest dir wiped without purges.json is
-seeded again from the corpus, text included.
+reads hidden until the operator deletes the file. purges.json lives beside the ingest dir, so
+restoring or wiping the dir keeps it. Only a lost ledger lets a purged corpus id seed again.
 """
 
 import logging

@@ -1,4 +1,8 @@
-"""The purge ledger: purges.json in the store dir, one record per purged id (contract rev 8).
+"""The purge ledger: purges.json in <store dir>.purges/, one record per purged id (contract rev 8).
+
+It sits beside the store dir, not in it, so restoring the whole store dir from a backup cannot
+bring an older ledger back or lose this one. A ledger left in the store dir by an older build is
+read once and moved on the next save.
 
 It is written (fsync, atomic rename) before any destructive step, so a kill at any step is completed
 on the next start, and it is replayed after a restore of the manifest or the blobs. A record holds
@@ -59,8 +63,14 @@ def fingerprint(doc_id: str, req: dict) -> str:
     return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
 
 
+def path_of(root: Path) -> Path:
+    return root.parent / f"{root.name}.purges" / NAME
+
+
 def load(root: Path) -> dict[str, dict]:
-    path = root / NAME
+    path = path_of(root)
+    if not path.exists():
+        path = root / NAME  # shortcut: the old place, read until the next save moves it
     if not path.exists():
         return {}
     try:
@@ -70,8 +80,11 @@ def load(root: Path) -> dict[str, dict]:
 
 
 def save(root: Path, purges: dict[str, dict]) -> None:
-    _write_file(root / NAME, json.dumps({"purges": purges}, sort_keys=True).encode())
-    _fsync_dir(root)
+    path = path_of(root)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _write_file(path, json.dumps({"purges": purges}, sort_keys=True).encode())
+    _fsync_dir(path.parent)
+    (root / NAME).unlink(missing_ok=True)
 
 
 def stores(rec: dict, source: bool = False) -> dict[str, str]:
