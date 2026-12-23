@@ -7,7 +7,7 @@ import logging
 
 from citemind.provider.ingest_record import record_sha256
 
-from .bank import ALL, A, B, Bank, C
+from .bank import A, B, Bank, C
 
 
 def test_e01_without_keep_the_target_is_withdrawn(bank):
@@ -198,4 +198,3 @@ def test_e64_a_corpus_id_the_record_names_survives_its_unroute(
     bank.store.withdraw("cards/fees", "unrouted")
     again = bank.retain("b", C, "2026-01-01", ["cards/fees"], labels=public, revision=2)
     assert again[1] == "applied"
-    assert ALL  # the corpus document is public only: a wider successor would be E18

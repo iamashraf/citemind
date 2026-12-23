@@ -86,8 +86,9 @@ def test_e34_a_section_two_editions_share_does_not_bring_back_a_deleted_one(bank
     tail = "## Annual\n\nThe annual fee is nothing.\n"
     bank.put("a", "# Card fees\n\n" + late.format(12) + tail, "2025-01-01")
     bank.retain("b", "# Card fees\n\n" + late.format(15) + tail, "2026-01-01", ["a"])
-    bank.store.withdraw("a")
     only_a = evidence_sha256("## Late\n\nThe late payment fee is £12.")
+    assert only_a in {e["sha256"] for e in bank.ask(include_superseded=True)}  # the probe is real
+    bank.store.withdraw("a")
     for view in ({"as_of": "2025-06-01"}, {"include_superseded": True}):
         got = bank.ask(**view)
         assert "a" not in {e["document_id"] for e in got}

@@ -9,6 +9,8 @@ Not applicable to citemind, with the reason:
                     no tombstone mode and no operator switch. E5 and E17 hold in every mode.
   E-30, E-31, E-37  asynchronous providers only (supports.ingest_async is false here).
   E-32, E-33, E-42-E-44, E-56-E-61  host behaviour: a provider has nothing to run.
-  E-47, E-55        S11 load shedding: not built. citemind has no admission queue (it answers 429
-                    busy at its concurrency limit), so capabilities.load is published with zeros.
+  E-47, E-55        S11 load shedding: IN SCOPE (capabilities.load is declared) but NOT BUILT.
+                    citemind has no admission queue and answers 429 busy at its concurrency
+                    limit, so these two cases fail by design. The static zeros in load also make
+                    citemind look idle to any load-based routing.
 """
