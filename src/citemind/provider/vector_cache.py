@@ -52,13 +52,14 @@ class CachedEmbedder:
     def embed(self, texts: list[str], timeout: float | None = None) -> list[list[float]]:
         keys = [self.key(t) for t in texts]
         with self._lock:
-            miss = {k: t for k, t in zip(keys, texts, strict=True) if k not in self._rows}
+            held = {k: self._rows[k] for k in keys if k in self._rows}
+        miss = {k: t for k, t in zip(keys, texts, strict=True) if k not in held}
         if miss:
-            fresh = self.inner.embed(list(miss.values()), timeout)
+            fresh = dict(zip(miss, self.inner.embed(list(miss.values()), timeout), strict=True))
             with self._lock:
-                self._add(dict(zip(miss, fresh, strict=True)))
-        with self._lock:
-            return [self._rows[k].tolist() for k in keys]
+                self._add(fresh)
+            held |= {k: np.asarray(v, dtype=np.float32) for k, v in fresh.items()}
+        return [held[k].tolist() for k in keys]  # never re-read: a purge may prune between
 
     def _add(self, fresh: dict[str, list[float]]) -> None:
         rows = {k: np.asarray(v, dtype=np.float32) for k, v in fresh.items()}
@@ -68,10 +69,17 @@ class CachedEmbedder:
         self._rows |= rows
         self._dirty = True
 
-    def save(self, live: Iterable[str] | None = None) -> None:
+    def stale(self, live: Iterable[str]) -> int:
+        """Rows that save(live) would drop."""
+        keep = {self.key(t) for t in live}
+        with self._lock:
+            return len(self._rows.keys() - keep)
+
+    def save(self, live: Iterable[str] | None = None) -> bool:
         """Write the cache atomically. live: the texts still in use, others are dropped.
 
-        A failed write is logged and ignored: the cache is only a speed-up.
+        A failed write is logged and returns False: the cache is only a speed-up, but a purge
+        must know its vectors are gone.
         """
         with self._lock:
             if live is not None:
@@ -80,7 +88,7 @@ class CachedEmbedder:
                     self._rows = {k: v for k, v in self._rows.items() if k in keep}
                     self._dirty = True
             if not self._dirty:
-                return
+                return True
             buf = io.BytesIO()
             np.savez(
                 buf,
@@ -93,5 +101,6 @@ class CachedEmbedder:
                 _write_file(self.path, buf.getvalue())
             except OSError as err:
                 log.warning("vector cache not saved: %s", type(err).__name__)
-                return
+                return False
             self._dirty = False
+            return True

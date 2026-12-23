@@ -117,13 +117,27 @@ def serve(cfg, retriever):
     stack = []
 
     def start(
-        cfg_over=None, ret=None, reloader=None, store=None, write_token=None, gate=None, **limits
+        cfg_over=None,
+        ret=None,
+        reloader=None,
+        store=None,
+        write_token=None,
+        gate=None,
+        purge_token=None,
+        **limits,
     ):
         c = replace(cfg, **(cfg_over or {}))
         if limits:
             c = replace(c, limits=replace(c.limits, **limits))
         server = provider_http.make_server(
-            c, ret or retriever, TOKEN, reloader, store, write_token, gate=gate
+            c,
+            ret or retriever,
+            TOKEN,
+            reloader,
+            store,
+            write_token,
+            gate=gate,
+            purge_token=purge_token,
         )
         ctx = running(server)
         ctx.__enter__()

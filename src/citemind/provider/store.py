@@ -15,6 +15,7 @@ from pathlib import Path
 import httpx
 
 from citemind.llm import Embedder
+from citemind.provider import purge
 from citemind.provider.ingest_record import (
     VECTORS_PER_SPAN,
     Rejected,
@@ -99,6 +100,7 @@ class DocumentStore:
             except ValueError:  # no corpus dir: nothing was stored
                 self.disk.close()
                 raise
+        manifest = purge.replay(self.disk, manifest)  # a purge stays done, also after a restore
         try:
             live = ((i, e) for i, e in sorted(manifest.items()) if e["state"] == "indexed")
             records = [self.disk.record(i, e) for i, e in live]
@@ -111,7 +113,7 @@ class DocumentStore:
                     entry["withdrawn_index_version"] = snap.index_version
             self.disk.save(manifest)
         self._view, self._published = (manifest, snap), snap
-        self.disk.gc(manifest)
+        purge.settle(self)
         return snap
 
     def close(self) -> None:

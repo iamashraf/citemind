@@ -20,6 +20,7 @@ def check(
     write_token: str | None,
     embedding_model: str | None,
     gate: Gate | None,
+    purge_token: str | None = None,
 ) -> None:
     """Refuses to start without a gate for this model, a token, a TLS identity or a write token."""
     if cfg.min_score is None:
@@ -44,6 +45,12 @@ def check(
         raise ValueError("provider ingest needs both a store and a write token")
     if write_token and hmac.compare_digest(write_token.encode(), token.encode()):
         raise ValueError("provider write token must differ from the read token")
+    if purge_token and store is None:
+        raise ValueError("provider purge needs ingest: a store and a write token")
+    if purge_token and any(
+        hmac.compare_digest(purge_token.encode(), t.encode()) for t in (token, write_token or "")
+    ):
+        raise ValueError("provider purge token must differ from the read and write tokens")
     if (
         write_token
         and reloader is not None

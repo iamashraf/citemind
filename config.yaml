@@ -70,6 +70,9 @@ provider:
   # must differ from the read token. With tls, write_allowed_san must not overlap allowed_san.
   # write_token_file: data/provider/write-token
   # write_allowed_san: [spiffe://synapse.internal/ingest]
+  # Purge (POST /v1/documents/{id}/purge) is off unless purge_token_file is set. It needs ingest, a
+  # third token unlike the other two, and the same client identity as ingest (write_allowed_san).
+  # purge_token_file: data/provider/purge-token
   # ingest_dir: data/provider/store   # seeded once from corpus.path
   # Unset allows any label, so a writer could mint a label the host maps to a tier. Keep it set.
   ingest_labels: [public, verified]

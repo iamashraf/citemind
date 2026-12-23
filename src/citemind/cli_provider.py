@@ -71,6 +71,7 @@ def provider(
         retriever = SnapshotRetriever(snapshot, embedder, p.name, p.scope)
         reloader = auth.TlsReloader(p.tls) if p.tls else None
         write_token = auth.load_token(p.write_token_file) if p.write_token_file else None
+        purge_token = auth.load_token(p.purge_token_file) if p.purge_token_file else None
         server = http.make_server(
             p,
             retriever,
@@ -80,6 +81,7 @@ def provider(
             write_token,
             cfg.rag.embedding_model,
             gate,
+            purge_token,
         )
     except (ValueError, OSError, httpx.HTTPError) as err:
         if store:
