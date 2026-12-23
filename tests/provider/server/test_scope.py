@@ -168,6 +168,13 @@ def test_a_word_a_document_uses_is_not_unknown():
     assert verdict.reason is None
 
 
+def test_a_variant_used_only_away_from_a_product_noun_is_still_unknown(index):
+    # DOCS say "3 business days", never "business" beside a product noun
+    assert check(index, "business loan rate", [hit(1)]).rule == "unknown_product"
+    assert check(index, "can I open a business current account", [hit(1)]).rule == "unknown_product"
+    assert check(index, "how many business days does a transfer take", [hit(1)]).reason is None
+
+
 def doc_hit(n, doc, **kw):
     return hit(n, document_id=doc, title="t", heading_path="t", text="x", **kw)
 

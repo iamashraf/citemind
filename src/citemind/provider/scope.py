@@ -2,7 +2,8 @@
 
 other_bank            another bank is named; refuse: none, reason out_of_scope
 unknown_product       a tier or segment word beside a product noun that no served document uses
-                      (Platinum card, Junior ISA, student account); refuse: none, below_gate
+                      beside a product noun (Platinum card, Junior ISA, business loan when the
+                      corpus says only "business days"); refuse: none, below_gate
 own_account           the caller's own account state is asked; refuse: none, out_of_scope
 action_request        a request to act on the caller's account or money (close my account, send
                       £50); a how-to or policy question is not one; refuse: none, out_of_scope
@@ -71,7 +72,6 @@ _POLICY = re.compile(
     r"automatically)\b"
 )
 _HOW_TO = re.compile(r"^\s*(?:how (?:do|can|to|would)|where (?:do|can)|what (?:do|should) i)\b")
-_WORD = re.compile(r"[a-z][a-z-]*")
 # A year is not an amount: no currency sign or code, point or comma before it, no digit, comma
 # or currency word after.
 _YEAR = re.compile(
@@ -196,7 +196,7 @@ class ScopeIndex:
             low = text.lower()
             named, vocabulary, attested = self._facts.setdefault(s.labels, (set(), set(), {}))
             named.update(self.banks.findall(low))
-            vocabulary.update(_WORD.findall(low))
+            vocabulary.update(_near_product(low))  # "business days" does not offer a business loan
             doc = attested.setdefault(s.doc_id, set())
             doc |= _attests(text)
             if year := _YEAR.search(s.effective_date):
@@ -275,7 +275,7 @@ class ScopeIndex:
 
     @staticmethod
     def _unknown_product(low: str, vocabulary: set) -> bool:
-        """A tier or segment word beside a product noun, that no served document uses at all."""
+        """A tier or segment word beside a product noun, that no served document uses beside one."""
         return any(
             word in VARIANTS and word not in vocabulary and f"{word}s" not in vocabulary
             for word in _near_product(low)
