@@ -37,12 +37,13 @@ def server(corpus):
     server.server_close()
 
 
-def test_dataset_has_30_paraphrases_per_negative_kind_and_gold_for_answerable():
+def test_dataset_has_20_or_more_paraphrases_per_negative_kind_and_gold_for_answerable():
     rows = [
         json.loads(line) for line in (EVALS / "data" / "questions.jsonl").read_text().splitlines()
     ]
     para = [r for r in rows if r["source"] == "paraphrase"]
-    assert sum(r["kind"] == "near_miss" for r in para) >= 30
+    # 8 paraphrase near-misses the corpus answers were relabelled answerable (evals/data/CHANGES.md)
+    assert sum(r["kind"] == "near_miss" for r in para) >= 20
     assert sum(r["kind"] == "out_of_scope" for r in para) >= 30
     assert all(r["gold_spans"] and r["gold_docs"] for r in rows if r["kind"] == "answerable")
     for r in rows:  # gold_docs are the docs of the gold spans: recall and right_doc agree

@@ -8,6 +8,7 @@ import json
 import re
 from pathlib import Path
 
+from curation import curate
 from paraphrases import ANSWERABLE, NEAR_MISS, OUT_OF_SCOPE
 
 from citemind.config import DEFAULT_PATH, load_config
@@ -95,7 +96,7 @@ def build(corpus: Path, tune: Path) -> tuple[list[dict], dict]:
             {"id": id_, "kind": kind, "source": "paraphrase", "question": question,
              "gold_docs": docs, "gold_spans": gold, "near_doc": near}
         )  # fmt: skip
-    return rows, info
+    return curate(rows, spans, key), info
 
 
 def main() -> None:

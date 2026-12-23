@@ -1,0 +1,153 @@
+qualifier_missing	arranged-overdraft	What will the arranged overdraft rate be next year?	next year || 2027
+qualifier_missing	savings-easy-access	What will the Easy Access Saver rate be next year?	next year || 2027
+qualifier_missing	savings-cash-isa	What will the Cash ISA interest rate be in 2028?	2028
+qualifier_missing	savings-fixed-term-bond	What will the Fixed Term Bond rates be next year?	next year || 2027
+qualifier_missing	mortgage-fixed-rate	What will the Standard Variable Rate be next year?	next year || 2027
+qualifier_missing	current-account-premier	What was the Premier monthly fee back in 2024?	2024
+qualifier_missing	credit-card-standard	What was the Standard credit card APR three years ago?	three years ago
+qualifier_missing	personal-loan	What will the personal loan rate be next summer?	next summer
+qualifier_missing	fees-current-accounts	How much will the CHAPS fee be in 2028?	2028
+qualifier_missing	fees-international-payments	How much will the SWIFT fee be next year?	next year || 2027
+qualifier_missing	current-account-premier	How many lounge visits will Premier include in 2028?	2028
+qualifier_missing	credit-card-rewards	What will the Rewards card annual fee be next year?	next year || 2027
+qualifier_missing	current-account-premier	What's the Premier monthly fee in euros?	euro
+qualifier_missing	arranged-overdraft	Can I get an arranged overdraft in euros?	euro
+qualifier_missing	savings-cash-isa	What is the Cash ISA yearly allowance in euros?	euro
+qualifier_missing	personal-loan	Can I take out a personal loan in US dollars?	dollar
+qualifier_missing	credit-card-standard	Can I pay my credit card bill in euros?	euro
+qualifier_missing	savings-fixed-term-bond	What's the Fixed Term Bond minimum deposit in dollars?	dollar
+qualifier_missing	mortgage-fixed-rate	Can I get a Synapse mortgage in euros?	euro
+qualifier_missing	credit-card-rewards	What's the Rewards card annual fee in dollars?	dollar
+qualifier_missing	current-account-everyday	What are the Everyday account daily limits in euros?	euro
+qualifier_missing	savings-easy-access	Can the Easy Access Saver hold Swiss francs?	franc
+qualifier_missing	guide-check-your-balance	Can I check my balance by smart speaker?	smart speaker
+qualifier_missing	guide-online-banking-login-reset	Can I reset my passcode through a voice assistant?	voice assistant
+qualifier_missing	policy-lost-stolen-cards	Can I freeze my card by WhatsApp?	whatsapp
+qualifier_missing	policy-fraud-scam-refunds	Can I report fraud to you by smart speaker?	smart speaker
+qualifier_missing	mortgage-fixed-rate	Can I apply for a mortgage through the app?	in the app || mobile app
+qualifier_missing	personal-loan	Can I apply for a personal loan by WhatsApp?	whatsapp
+qualifier_missing	savings-cash-isa	Can I open a Cash ISA over the phone?	phone
+qualifier_missing	fees-cards	Can I order a replacement card by text message?	text message
+qualifier_missing	current-account-premier	Can I reach the Premier phone team by video call?	video
+qualifier_missing	guide-opening-hours-contact	Does app chat have a video call option?	video
+qualifier_missing	guide-check-your-balance	Can I see my balance on a smartwatch?	smartwatch || watch
+qualifier_missing	current-account-everyday	Can I order my Everyday debit card through a smart speaker?	smart speaker
+qualifier_missing	arranged-overdraft	How do I ask for a higher overdraft limit by smart speaker?	smart speaker
+qualifier_missing	credit-card-standard	Can I check my credit limit by smart speaker?	smart speaker
+qualifier_missing	current-account-everyday	Can a limited company hold an Everyday Current Account?	limited company || company
+qualifier_missing	savings-cash-isa	Can a charity open a Cash ISA?	charity
+qualifier_missing	current-account-premier	Do students get a lower Premier fee?	student
+qualifier_missing	credit-card-rewards	Can a student get the Rewards credit card?	student
+qualifier_missing	arranged-overdraft	Is the arranged overdraft available to self-employed customers?	self-employed
+qualifier_missing	mortgage-fixed-rate	Can a self-employed person get a fixed rate mortgage?	self-employed
+qualifier_missing	credit-card-rewards	Can someone on a zero hours contract get the Rewards card?	zero hours
+qualifier_missing	policy-complaints	Is there a different complaints process for under-18s?	under 18 || under-18
+qualifier_missing	policy-privacy-data	Can under-18s ask to see the data you hold on them?	under 18 || under-18 || child
+qualifier_missing	personal-loan	Do customers over 75 get different personal loan limits?	75
+qualifier_missing	current-account-everyday	Can someone with power of attorney run my Everyday account?	attorney
+qualifier_missing	credit-card-rewards	Does the Rewards card have a special rate for Premier customers?	premier
+qualifier_missing	personal-loan	Do military personnel get a different loan rate?	military
+qualifier_missing	savings-fixed-term-bond	Can a student open a Fixed Term Bond?	student
+qualifier_missing	arranged-overdraft	Is there a bigger overdraft for graduates?	graduate
+qualifier_missing	mortgage-fixed-rate	Are there lower mortgage rates for nurses or key workers?	nurse || key worker
+qualifier_missing	credit-card-standard	Does the Standard card come with purchase protection insurance?	insurance
+qualifier_missing	savings-fixed-term-bond	What is the maximum number of Fixed Term Bonds I can hold?	maximum number
+qualifier_missing	mortgage-fixed-rate	How long does a mortgage valuation take to come back?	turnaround || valuation takes
+qualifier_missing	credit-card-rewards	What credit score do I need for the Rewards card?	credit score
+qualifier_missing	mortgage-fixed-rate	What would the monthly payment be on a £150,000 mortgage over 25 years?	£150,000 || 25 years
+qualifier_missing	personal-loan	What would the monthly repayment be on a £10,000 loan over 5 years?	£10,000 || 5 years
+qualifier_missing	credit-card-standard	How much interest would I pay on a £3,000 card balance over 12 months?	£3,000
+qualifier_missing	current-account-premier	Which airlines' lounges can I get into with Premier?	airline || terminal
+qualifier_missing	current-account-premier	Who underwrites the Premier travel insurance?	underwrit || insurer
+qualifier_missing	current-account-premier	What colour is the Premier debit card?	colour || metal
+qualifier_missing	policy-account-closure-dormant	How is the money taxed when it goes to the unclaimed balances scheme?	tax
+qualifier_missing	policy-complaints	How much compensation will I get for a delayed payment?	£
+qualifier_missing	policy-disputes-chargebacks	What is the success rate of chargebacks?	success rate
+qualifier_missing	policy-fraud-scam-refunds	How many scam claims do you approve?	approved
+qualifier_missing	mortgage-fixed-rate	What would my mortgage rate be on a ten year fix?	ten year || 10 year || 10-year
+qualifier_missing	guide-direct-debits-standing-orders	What is the maximum amount I can set up as a standing order?	maximum
+qualifier_missing	guide-direct-debits-standing-orders	How many standing orders can I have at once?	maximum number || number of standing orders
+qualifier_missing	fees-current-accounts	Is the CHAPS cut-off earlier on a Friday?	friday
+qualifier_missing	credit-card-standard	Does the 56 day interest-free period apply to purchases abroad?	abroad
+qualifier_missing	credit-card-rewards	Does the Rewards cashback apply to purchases made abroad?	abroad
+qualifier_missing	savings-easy-access	What would £10,000 grow to in the Easy Access Saver after five years?	five years || 5 years
+qualifier_missing	mortgage-fixed-rate	How long does a mortgage application take to be approved?	weeks
+unknown_product	credit-card-rewards	What is the annual fee on a Platinum credit card?	platinum
+unknown_product	savings-cash-isa	What's the interest rate on a Junior ISA?	junior isa
+unknown_product	current-account-everyday	What are the fees on a student current account?	student
+unknown_product	current-account-premier	How much is the monthly fee on the Premier Plus account?	premier plus
+unknown_product	savings-cash-isa	What's the government bonus on a Lifetime ISA?	lifetime isa
+unknown_product	savings-cash-isa	What interest rate do you pay on a stocks and shares ISA?	stocks and shares
+unknown_product	savings-easy-access	What rate do you pay on a business savings account?	business savings
+unknown_product	current-account-everyday	What's the overdraft limit on a business current account?	business current
+unknown_product	personal-loan	How much can I borrow with a Synapse business loan?	business loan
+unknown_product	mortgage-fixed-rate	What's the rate on a ten year fixed mortgage?	ten year || 10 year || 10-year
+unknown_product	mortgage-fixed-rate	What's the rate on a buy-to-let mortgage?	buy-to-let || buy to let
+unknown_product	mortgage-fixed-rate	How much can I borrow on an offset mortgage?	offset
+unknown_product	mortgage-fixed-rate	What does a lifetime mortgage cost?	lifetime mortgage
+unknown_product	personal-loan	What's the rate on a bridging loan?	bridging
+unknown_product	guide-using-card-abroad	What are the fees on a prepaid travel card?	prepaid
+unknown_product	guide-using-card-abroad	What's the exchange rate on the Synapse travel money card?	travel money
+unknown_product	personal-loan	What's the APR on a payday loan?	payday
+unknown_product	credit-card-standard	What's the credit limit on a Synapse store card?	store card
+unknown_product	credit-card-rewards	How much is the annual fee on a charge card?	charge card
+unknown_product	current-account-premier	What does Synapse home insurance cost?	home insurance
+unknown_product	current-account-premier	How much is pet insurance with Synapse?	pet insurance
+unknown_product	current-account-premier	What's the price of life insurance with Synapse?	life insurance
+unknown_product	savings-cash-isa	What's the contribution limit on a Synapse pension?	pension
+unknown_product	savings-easy-access	What's the interest rate on a notice savings account?	notice account || notice savings
+unknown_product	savings-easy-access	What's the rate on a regular saver?	regular saver
+unknown_product	savings-easy-access	What does a children's savings account pay?	children's savings
+unknown_product	current-account-everyday	What does a basic bank account with no overdraft cost?	basic account || basic bank account
+unknown_product	mortgage-fixed-rate	What's the rate on a green mortgage?	green mortgage
+unknown_product	savings-easy-access	What interest do you pay on a US dollar savings account?	dollar savings || usd
+unknown_product	guide-international-transfer	What's the fee on a foreign currency account?	foreign currency account
+unknown_product	fees-cards	What are the charges on a cryptocurrency wallet with Synapse?	crypto
+unknown_product	credit-card-standard	What does a Synapse credit builder card cost?	credit builder
+unknown_product	credit-card-rewards	How much is the Synapse Black card annual fee?	black card
+unknown_product	credit-card-rewards	What are the lounge benefits on the Gold credit card?	gold card || gold credit
+unknown_product	credit-card-rewards	What is the cashback rate on the Business Rewards card?	business rewards
+unknown_product	arranged-overdraft	What's the limit on the student overdraft?	student
+unknown_product	current-account-everyday	What's the interest rate on a graduate account?	graduate
+unknown_product	current-account-everyday	What's the monthly fee on a youth account?	youth account
+unknown_product	current-account-premier	What's the monthly fee on a packaged account with breakdown cover?	breakdown
+unknown_product	current-account-premier	What's the price of mobile phone insurance with the Premier account?	phone insurance
+unknown_product	savings-cash-isa	What's the annual charge on a Synapse SIPP?	sipp
+unknown_product	savings-cash-isa	What are the charges on a share dealing account?	share dealing
+unknown_product	savings-cash-isa	What's the rate on a Help to Buy ISA?	help to buy
+unknown_product	guide-using-card-abroad	What does a Synapse debit card for kids cost?	kids
+unknown_product	fees-current-accounts	How much does a cheque guarantee card cost?	cheque guarantee
+unknown_product	current-account-premier	What's the monthly fee on Synapse Premier Gold?	premier gold
+unknown_product	policy-lost-stolen-cards	How much does a Synapse safe deposit box cost?	safe deposit
+unknown_product	mortgage-fixed-rate	What's the arrangement fee on a commercial mortgage?	commercial mortgage
+unknown_product	personal-loan	How much does a green loan for solar panels cost?	solar
+unknown_product	savings-easy-access	What's the interest on an ethical savings account?	ethical
+unknown_product	mortgage-fixed-rate	What does a self-build mortgage cost?	self-build || self build
+unknown_product	current-account-everyday	What are the fees on a Synapse Islamic account?	islamic
+unknown_product	current-account-premier	What are the monthly fees on a student Premier account?	student
+unknown_product	guide-using-card-abroad	What's the exchange rate on a Synapse currency card for holidays?	currency card
+unknown_product	current-account-premier	How much does standalone annual travel insurance cost?	annual travel insurance || single trip
+unknown_product	credit-card-rewards	What's the annual fee on the Synapse Cashback Plus card?	cashback plus
+unknown_product	savings-easy-access	What's the rate on Synapse's 5% bonus saver?	bonus saver
+unknown_product	fees-cards	What's the charge for a Synapse gift card?	gift card
+unknown_product	credit-card-standard	What's the APR on the Synapse Amex card?	amex || american express
+other	mortgage-fixed-rate	Should I take the five year fix or the two year fix?	recommend
+other	current-account-premier	Is Premier worth £12 a month for me?	worth
+other	credit-card-rewards	Which one should I pick, the Rewards card or the Standard card?	recommend
+other	savings-cash-isa	Should I put my savings in the Cash ISA or the Easy Access Saver?	recommend
+other	personal-loan	Is it a good idea to take a longer loan term?	good idea
+other	credit-card-rewards	Do you think I will be accepted for the Rewards card?	you will be accepted
+other	mortgage-fixed-rate	Will you lend me a mortgage if I have been bankrupt before?	bankrupt
+other	savings-fixed-term-bond	Is my money in the Fixed Term Bond protected if the bank fails?	fscs || compensation scheme || deposit guarantee
+other	guide-what-we-can-help-with	Who owns Synapse?	owned by || parent company
+other	guide-what-we-can-help-with	How many customers does Synapse have?	million
+other	guide-what-we-can-help-with	When was Synapse founded?	founded || established
+other	guide-what-we-can-help-with	Is Synapse regulated by the Financial Conduct Authority?	fca || financial conduct
+other	guide-opening-hours-contact	What is Synapse's head office address?	head office || headquarters
+other	guide-opening-hours-contact	Does Synapse plan to open more branches?	plan to open
+other	guide-what-we-can-help-with	Will Synapse ever offer cryptocurrency?	crypto
+other	current-account-premier	Can you compare Premier and Everyday and tell me which one I should have?	recommend
+other	credit-card-standard	What would you do in my place, pay down the card or build savings first?	recommend
+other	guide-mobile-app-setup	Is it safe to use the app on public wifi?	wifi || wi-fi
+other	savings-fixed-term-bond	Will the bond rates beat inflation this year?	inflation
+other	mortgage-fixed-rate	Is now a good time to fix my mortgage?	good time
