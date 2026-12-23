@@ -7,9 +7,10 @@ own_account           the caller's own account state is asked; refuse: none, out
 action_request        a request to act on the caller's account or money (close my account, send
                       £50); a how-to or policy question is not one; refuse: none, out_of_scope
 qualifier_unattested  a currency, segment or channel in the query that a span and its document lack
-year                  a year, last year or next year that a span and its document lack; a past
-                      request (as_of, include_superseded) also accepts the as_of year, any edition's
-                      year and last year
+year                  a year, last year or next year that a span and its document lack; the year
+                      before or after 2025 asks for 2024 or 2026; a past request (as_of,
+                      include_superseded) also accepts the as_of year, any edition's year and last
+                      year
 
 Each rule's action (config provider.scope.actions) is refuse, flag or off. flag keeps every span
 and returns found with the rule as a note; ground() then sets low_confidence true. For the two
@@ -78,6 +79,14 @@ _YEAR = re.compile(
     r"(?!\s*(?:pounds?|quid|gbp|euros?|eur|dollars?|usd|%|k\b|p\b))",
     re.I,
 )
+# The year before or after a year asks for the year beside it, not the year it names.
+_ANCHOR = r" ((?:19|20)\d\d)(?![\d,])"
+_BEFORE = re.compile(
+    rf"\b(?:year (?:before|prior to|preceding)|previous year to|preceding|"
+    rf"last year['’]?s\b(?:\s+\S+){{0,4}}?\s+before){_ANCHOR}",
+    re.I,
+)
+_AFTER = re.compile(rf"\byear (?:after|following){_ANCHOR}", re.I)
 _YEARISH = ("year:", "time:")  # the year rule's share of what a query states
 REASONS = {
     "other_bank": "out_of_scope",
@@ -148,6 +157,21 @@ def _near_product(text: str) -> set[str]:
     return {word for m in _PRODUCT.finditer(text) for word in (m[1], m[2]) if word}
 
 
+def _asks(query: str) -> set[str]:
+    """What a query states, with the year before or after a year read as that year."""
+    years = set()
+
+    def beside(m: re.Match, step: int) -> str:
+        if not _YEAR.match(m.string, m.start(1)):  # an amount (the year before 2025 pounds)
+            return m[0]
+        years.add(f"year:{int(m[1]) + step}")
+        return " "
+
+    text = _AFTER.sub(lambda m: beside(m, 1), _BEFORE.sub(lambda m: beside(m, -1), query))
+    other = {a for a in _attests(query) if not a.startswith(_YEARISH)}  # words inside the phrase
+    return other | {a for a in _attests(text) if a.startswith(_YEARISH)} | years
+
+
 def _attests(text: str) -> set[str]:
     """The slot groups and years a text states."""
     found = {name for name, pattern in _GROUPS.items() if pattern.search(text)}
@@ -216,7 +240,7 @@ class ScopeIndex:
             "own_account": _own_account(low),
             "action_request": bool(_ACTION.search(low)) and not _POLICY.search(low),
         }
-        asked = _attests(query)
+        asked = _asks(query)
         old: set[str] = set()  # a past request asks about old editions: their years attest all
         if past:
             old = {a for got in attested.values() for a in got if a.startswith("year:")}

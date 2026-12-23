@@ -234,6 +234,48 @@ def test_a_year_is_attested_by_the_span_or_its_edition_not_by_another_span_of_th
     assert check(index, "fee in euros", [plain]).notes == []  # a currency: the doc attests
 
 
+@pytest.mark.parametrize(
+    ("query", "notes"),
+    [
+        ("card fees in the year before 2026", ["year"]),  # asks 2025, the span is 2026
+        ("card fees in the year before 2027", []),  # asks 2026: its edition's year
+        ("fee in the year prior to 2026", ["year"]),
+        ("fee preceding 2026", ["year"]),
+        ("fee the previous year to 2026", ["year"]),
+        ("fee the previous year to 2027", []),  # not also "previous year": the phrase is one ask
+        ("last year's late fee before 2026", ["year"]),
+        ("last year's late fee before 2027", []),
+        ("fee the year after 2025", []),
+        ("fee the year following 2026", ["year"]),
+        ("fees for 2026", []),
+        ("before 2026 what changed", []),
+        ("the fee the year before last", []),
+        ("the fee the year before £2027", []),  # an amount, not a year
+        ("the fee the year before 2027 pounds", []),
+        ("the fee the year before 1850", []),
+    ],
+)
+def test_the_year_before_or_after_a_year_asks_for_that_year(index, query, notes):
+    assert check(index, query, [doc_hit(1, "cards/fees")]).notes == notes
+
+
+def test_the_year_before_phrase_keeps_the_qualifiers_inside_it(index):
+    query = "last year's euro fee before 2027"
+    assert check(index, query, [doc_hit(1, "cards/abroad")]).notes == ["qualifier_unattested"]
+    strict = check(ScopeIndex.build(DOCS, STRICT), query, [doc_hit(1, "cards/abroad")])
+    assert strict.rule == "qualifier_unattested" and strict.reason == "below_gate"
+
+
+def test_the_year_before_a_year_refuses_when_strict_and_a_past_request_takes_any_edition():
+    old = span("cards/fees", "Old fees.", "2025-01-01")
+    query, top = "card fees in the year before 2026", [doc_hit(1, "cards/fees")]
+    assert check(ScopeIndex.build(DOCS, STRICT), query, top).reason == "below_gate"
+    index = ScopeIndex.build([*DOCS, old], ON)
+    assert index.check(query, top).notes == ["year"]
+    assert index.check(query, top, past=True).notes == []
+    assert index.check("fee in the year before 2025", top, past=True).notes == ["year"]
+
+
 def test_a_span_that_states_the_qualifier_is_enough_without_its_document(index):
     own = hit(1, document_id="unknown/doc", text="Fees are paid in euros.")
     assert check(index, "fee in euros", [own]).kept == [own]
