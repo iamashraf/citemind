@@ -72,6 +72,17 @@ def test_the_answerability_gate_scores_only_what_the_guard_kept(serve):
     assert len(scorer.calls[0][1]) == 2 and all("euros" in t for t in scorer.calls[0][1])
 
 
+def test_the_answerability_gate_never_scores_a_span_below_min_score(serve):
+    scorer = FakeScorer([3.0])
+    ret = guarded([hit(1, 0.9), hit(2, 0.01, text="far")])
+    serve(
+        {"answerability": Answerability("unused", 0.0, BASE_MODEL)},
+        ret=ret,
+        gate=ScorerGate(scorer, 0.0),
+    ).client.ground(query="late fee")
+    assert len(scorer.calls[0][1]) == 1 and "far" not in scorer.calls[0][1][0]
+
+
 def test_a_corpus_without_the_guard_is_untouched(serve):
     _, _, body = serve(ret=FakeRetriever([hit(1, 0.9)])).client.ground(query="rate at Barclays")
     assert body["status"] == "found" and "notes" not in body

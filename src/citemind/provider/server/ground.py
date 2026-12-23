@@ -183,12 +183,12 @@ def _ground(
     notes: list[str] = []
     guard = retriever.past_scope if request.past else retriever.scope
     if guard:  # the typed guard: no model, set lookups and regex scans
-        verdict = guard.check(request.query, kept)
+        verdict = guard.check(request.query, kept, request.labels)
         if verdict.reason:
             by["gate"] = f"scope_{verdict.rule}"
             return _none(retriever, cfg, verdict.reason)
         kept, notes = verdict.kept, verdict.notes
-        hits = [h for h in hits if h not in verdict.dropped]
+        hits = kept  # the gate scores only what the scope rules kept
     if gate:  # scored outside any retriever state; a scorer error propagates and becomes a 503
         try:
             answerable = gate.passes(request.query, hits[:GATE_SPANS], deadline_at - clock())

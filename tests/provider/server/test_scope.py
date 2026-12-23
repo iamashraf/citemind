@@ -1,6 +1,8 @@
 """The typed scope guard: four rules, each switchable, each failing open."""
 
+import re
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -168,3 +170,58 @@ def test_the_gazetteer_is_lowercase_and_never_names_the_bank_itself():
     names = [n for n in scope.BANKS.read_text().splitlines() if n and n[0] != "#"]
     assert names and all(n == n.lower() for n in names)
     assert not any("synapse" in n or n in ("nationwide", "coventry", "leeds") for n in names)
+
+
+BENIGN = Path(__file__).with_name("benign_questions.txt")
+NAMES = [n for n in scope.BANKS.read_text().splitlines() if n and n[0] != "#"]
+
+
+def test_no_bank_name_is_an_ordinary_phrase_in_a_benign_question():
+    for q in BENIGN.read_text().lower().splitlines():
+        for n in NAMES:
+            if re.search(rf"(?<!\w){re.escape(n)}(?!\w)", q):
+                assert scope._SWITCH.search(q), (n, q)
+
+
+@pytest.mark.parametrize(
+    "query", ["Is it wise to open an easy saver?", "When is my first direct debit taken?"]
+)
+def test_ordinary_words_are_not_banks(index, query):
+    assert check(index, query, [hit(1)]).reason is None
+
+
+def test_a_name_longest_first_and_all_named_never_matches_everything():
+    docs = [span("a", "Lloyds Bank customers can apply."), span("b", " ".join(NAMES))]
+    index = ScopeIndex.build(docs, ON)
+    assert check(index, "Does Lloyds Bank offer this saver?", [hit(1)]).reason is None
+    assert check(index, "What is the saver rate?", [hit(1)]).reason is None
+    assert check(ScopeIndex.build([docs[0]], ON), "Does Lloyds offer it?", [hit(1)]).reason
+
+
+def test_a_hidden_document_does_not_change_the_reply():
+    hidden = Span("h", 0, "t", ("t",), "HSBC", frozenset({"restricted"}), "2026-01-01", None)
+    index = ScopeIndex.build([*DOCS, hidden], ON)
+    q = "Does HSBC charge for a direct debit?"
+    assert check(index, q, [hit(1)]).reason is None  # no labels given: sees all
+    assert index.check(q, [hit(1)], frozenset({"public"})).reason == "out_of_scope"
+    assert index.check(q, [hit(1)], frozenset({"public", "restricted"})).reason is None
+
+
+@pytest.mark.parametrize(
+    ("query", "text"),
+    [
+        ("What fee applies to card payments in euros?", "A €25 fee applies to card payments."),
+        ("What fee applies to card payments in dollars?", "A $5 fee applies."),
+        ("Can I withdraw £2000 in cash in one day?", "You can withdraw cash."),
+        ("Are there minor charges for a direct debit?", "A direct debit is free."),
+    ],
+)
+def test_qualifiers_do_not_drop_a_good_span(query, text):
+    own = hit(1, document_id="d/x", text=text)
+    assert check(ScopeIndex.build([], ON), query, [own]).kept == [own]
+
+
+def test_a_real_year_still_needs_attesting():
+    own = hit(1, document_id="d/x", text="Rates are set.")
+    assert check(ScopeIndex.build([], ON), "rates in 2027", [own]).reason == "below_gate"
+    assert check(ScopeIndex.build([], ON), "rates for under 18", [own]).reason == "below_gate"

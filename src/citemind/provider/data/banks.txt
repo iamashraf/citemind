@@ -12,13 +12,13 @@ royal bank of scotland
 rbs
 ulster bank
 hsbc
-first direct
+first direct bank
 santander
 nationwide building society
 tsb
 metro bank
 monzo
-starling
+starling bank
 revolut
 chase bank
 atom bank
@@ -35,8 +35,9 @@ principality building society
 newcastle building society
 cumberland building society
 post office money
-nutmeg
-wise
+nutmeg isa
+wise account
+wise card
 paypal
 tesco bank
 sainsbury's bank

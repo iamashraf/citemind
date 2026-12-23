@@ -39,12 +39,13 @@ _OWN = re.compile(
 )
 _HOW_TO = re.compile(r"^\s*(?:how (?:do|can|to|would)|where (?:do|can)|what (?:do|should) i)\b")
 _WORD = re.compile(r"[a-z][a-z-]*")
-_YEAR = re.compile(r"(?<!\d)(20\d\d)(?!\d)")
+# A year is not an amount: no currency sign, point or comma before it, no digit or comma after.
+_YEAR = re.compile(r"(?<![\d£$€.,])((?:19|20)\d\d)(?![\d,])")
 # slot -> group -> pattern. A group is attested by any of its words (euro, euros, EUR, the sign).
 SLOTS: dict[str, dict[str, str]] = {
     "currency": {
-        "euro": r"euros?|eur|€",
-        "dollar": r"dollars?|usd|\$",
+        "euro": r"euros?|eur",
+        "dollar": r"dollars?|usd",
         "yen": r"yen|jpy",
         "franc": r"swiss francs?|chf",
     },
@@ -52,7 +53,7 @@ SLOTS: dict[str, dict[str, str]] = {
     "segment": {
         "business": r"business(?! days?\b| hours?\b)|sole traders?|limited compan(?:y|ies)",
         "student": r"students?",
-        "under_18": r"under[- ]?(?:18|eighteen)|minors?|teenagers?",
+        "under_18": r"under[- ]?(?:18|eighteen)|minors|a minor|teenagers?",
         "joint": r"joint",
     },
     "channel": {
@@ -62,8 +63,14 @@ SLOTS: dict[str, dict[str, str]] = {
         "smartwatch": r"smart ?watch(?:es)?|apple watch",
     },
 }
+# A sign stands before its amount (€25), so it needs no boundary after it.
+_SIGNS = {"currency:euro": "€", "currency:dollar": r"\$"}
 _GROUPS = {
-    f"{slot}:{name}": re.compile(rf"(?<![\w$€])(?:{pat})(?![\w])", re.I)
+    f"{slot}:{name}": re.compile(
+        rf"(?<![\w$€])(?:{pat})(?![\w])"
+        + (f"|{_SIGNS[key]}" if (key := f"{slot}:{name}") in _SIGNS else ""),
+        re.I,
+    )
     for slot, groups in SLOTS.items()
     for name, pat in groups.items()
 }
@@ -96,38 +103,57 @@ def _attests(text: str) -> set[str]:
 
 
 class ScopeIndex:
-    """What the served corpus says, built once per snapshot; a query costs a few regex scans."""
+    """What the served corpus says, built once per snapshot; a query costs a few regex scans.
 
-    def __init__(self, cfg: Scope, banks: re.Pattern, vocabulary: set, attested: dict):
-        self.cfg, self.banks, self.vocabulary, self.attested = cfg, banks, vocabulary, attested
+    Facts are kept per label set and a check reads only the sets the caller's labels may see,
+    so a hidden document never changes a reply.
+    """
 
-    @classmethod
-    def build(cls, spans: Iterable[Span], cfg: Scope) -> ScopeIndex | None:
-        if not cfg.enabled:
-            return None
+    def __init__(self, cfg: Scope, spans: Iterable[Span]):
+        self.cfg = cfg
         names = [n for n in BANKS.read_text().lower().splitlines() if n and n[0] != "#"]
-        pattern = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, names)) + r")(?!\w)")
-        named: set[str] = set()
-        vocabulary: set[str] = set()
-        attested: dict[str, set[str]] = {}
+        names.sort(key=len, reverse=True)  # "lloyds bank" before "lloyds"
+        self.banks = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, names)) + r")(?!\w)")
+        self._facts: dict[frozenset, tuple[set, set, dict]] = {}
         for s in spans:
             text = f"{s.title}\n{s.text}"
             low = text.lower()
-            named.update(pattern.findall(low))
+            named, vocabulary, attested = self._facts.setdefault(s.labels, (set(), set(), {}))
+            named.update(self.banks.findall(low))
             vocabulary.update(_WORD.findall(low))
             doc = attested.setdefault(s.doc_id, set())
             doc |= _attests(text)
             if year := _YEAR.search(s.effective_date):
                 doc.add(f"year:{year[1]}")
-        live = [n for n in names if n not in named]  # a bank a document names is not "another bank"
-        banks = re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, live)) + r")(?!\w)")
-        return cls(cfg, banks, vocabulary, attested)
+        self._views: dict[frozenset | None, tuple[set, set, dict]] = {}
 
-    def check(self, query: str, kept: list[Hit]) -> Verdict:
+    @classmethod
+    def build(cls, spans: Iterable[Span], cfg: Scope) -> ScopeIndex | None:
+        return cls(cfg, spans) if cfg.enabled else None
+
+    def _view(self, labels: frozenset | None):
+        """The facts of every span the labels may see; None sees all."""
+        if labels not in self._views:
+            named, vocabulary, attested = set(), set(), {}
+            for ls, (n, v, a) in self._facts.items():
+                if labels is None or ls <= labels:
+                    named |= n
+                    vocabulary |= v
+                    for doc, got in a.items():
+                        attested.setdefault(doc, set()).update(got)
+            if len(self._views) > 64:
+                self._views.clear()
+            self._views[labels] = named, vocabulary, attested
+        return self._views[labels]
+
+    def check(self, query: str, kept: list[Hit], labels: frozenset | None = None) -> Verdict:
         low = query.lower()
-        if self.cfg.banks and self.banks.search(low) and not _SWITCH.search(low):
+        named, vocabulary, attested = self._view(labels)
+        # a bank a visible document names is not "another bank"
+        other = any(m not in named for m in self.banks.findall(low))
+        if self.cfg.banks and other and not _SWITCH.search(low):
             return Verdict("out_of_scope", "banks", kept)
-        if self.cfg.catalogue and self._unknown_product(low):
+        if self.cfg.catalogue and self._unknown_product(low, vocabulary):
             return Verdict("below_gate", "catalogue", kept)
         notes = ["own_account"] if self.cfg.own_account and _own_account(low) else []
         if not self.cfg.qualifiers:
@@ -135,21 +161,23 @@ class ScopeIndex:
         asked = _attests(query)
         if not asked:
             return Verdict(kept=kept, notes=notes)
-        good = [h for h in kept if asked <= self._stated(h)]
+        good = [h for h in kept if asked <= self._stated(h, attested)]
         bad = [h for h in kept if h not in good]
         if not good:
             return Verdict("below_gate", "qualifiers", [], bad)
         return Verdict(kept=good, dropped=bad, notes=notes)
 
-    def _unknown_product(self, low: str) -> bool:
+    @staticmethod
+    def _unknown_product(low: str, vocabulary: set) -> bool:
         """A tier or segment word beside a product noun, that no served document uses at all."""
         return any(
-            word in VARIANTS and word not in self.vocabulary and f"{word}s" not in self.vocabulary
+            word in VARIANTS and word not in vocabulary and f"{word}s" not in vocabulary
             for word in _near_product(low)
         )
 
-    def _stated(self, hit: Hit) -> set[str]:
-        doc = self.attested.get(hit.document_id, set())
+    @staticmethod
+    def _stated(hit: Hit, attested: dict) -> set[str]:
+        doc = attested.get(hit.document_id, set())
         return doc | _attests(f"{hit.title}\n{hit.heading_path}\n{hit.text}")
 
 
