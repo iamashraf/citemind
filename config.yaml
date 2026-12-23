@@ -62,8 +62,11 @@ provider:
   #     qualifier_unattested: flag    # refuse: drop the span; none left is below_gate
   #     year: flag                    # refuse: as qualifier_unattested
   # Optional answerability gate (off when absent). Paste the block `citemind answerability build` prints.
-  # answerability:
-  #   model_dir: data/provider/answerability
+  answerability:
+    model_dir: data/provider/answerability
+    min_logit: 0.3274
+    calibrated_base: cross-encoder/ms-marco-MiniLM-L-12-v2
+  # built for min_score 0.6835, corpus sha256 d7038325b7ba8d653c494c28be829b1228c32a243445371d7c3dca249e5533c9
   #   min_logit: <number>  # raw logit, exactly as the build prints it; the server checks it
   #   calibrated_base: cross-encoder/ms-marco-MiniLM-L-12-v2
   # Ingest (PUT/DELETE/GET /v1/documents) is off unless write_token_file is set. The write token
