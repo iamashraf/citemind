@@ -83,6 +83,7 @@ def _finish(store: DocumentStore, purges: dict, rec: dict) -> None:
     if store._manifest.get(doc_id, {}).get("purge_id") != rec["purge_id"]:
 
         def edit(m: dict, version: str) -> None:
+            rec["index_version"] = version  # another write may have landed since the journal
             m[doc_id] = tombstone(m.get(doc_id), rec)
 
         store._commit(edit, {doc_id})
