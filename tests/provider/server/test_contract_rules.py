@@ -110,7 +110,8 @@ def test_s3_capabilities_and_reply_carry_index_version(serve):
     _, _, caps = srv.client.request("GET", "/v1/capabilities")
     assert caps["index_version"] == "v1" and "supports" in caps
     assert caps["supports"] == {
-        "draft": False, "as_of": True, "include_superseded": True, "tags": False
+        "draft": False, "as_of": True, "include_superseded": True, "tags": False,
+        "score_gated": True,
     }  # fmt: skip
     assert caps["limits"]["max_concurrency"] == Limits().max_concurrency
     assert caps["labels"] == ["public", "verified"] and "ingest" not in caps["supports"]

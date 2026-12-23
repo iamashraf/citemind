@@ -137,7 +137,14 @@ def capabilities(
             "max_body_bytes": lim.max_body_bytes,
             "max_concurrency": lim.max_concurrency,
         },
-        "supports": {"draft": False, "as_of": True, "include_superseded": True, "tags": False},
+        "supports": {
+            "draft": False,
+            "as_of": True,
+            "include_superseded": True,
+            "tags": False,
+            "score_gated": cfg.low_confidence_score
+            is not None,  # v0.4 S12: low_confidence is a boolean
+        },
         "p95_ms": None,
         # no admission queue: a full provider answers 429 busy at once, so nothing waits or is shed
         "load": {

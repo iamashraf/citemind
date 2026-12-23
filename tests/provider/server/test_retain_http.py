@@ -18,6 +18,7 @@ def test_capabilities_publish_the_v04_surface(serve):
     caps = serve().client.request("GET", "/v1/capabilities")[2]
     assert caps["contract"] == "0.4"
     assert caps["supports"]["as_of"] is True and caps["supports"]["include_superseded"] is True
+    assert caps["supports"]["score_gated"] is True  # the fixture config sets low_confidence_score
     assert "supersedes_mode" not in caps["supports"]  # ingest is off: nothing to retain
     assert caps["load"] == {
         "queue_depth": 0, "queue_max": 0, "p50_ms": None, "p95_ms": None, "shed_total": 0,
