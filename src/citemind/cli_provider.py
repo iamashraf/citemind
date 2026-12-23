@@ -13,7 +13,7 @@ from citemind.llm import Embedder, OllamaClient
 from citemind.provider.answerability import load_gate
 from citemind.provider.server import auth, http
 from citemind.provider.server.retriever import SnapshotRetriever
-from citemind.provider.snapshot import build_snapshot
+from citemind.provider.snapshot import build_snapshot, embed_texts
 from citemind.provider.store import DocumentStore
 from citemind.provider.vector_cache import CachedEmbedder
 
@@ -56,12 +56,16 @@ def provider(
             store = DocumentStore(
                 Path(p.ingest_dir), builder, Path(cfg.corpus.path), allowed,
                 lim.max_document_bytes, lim.max_documents, max_total_spans=lim.max_total_spans,
+                max_total_vectors=lim.max_total_vectors,
             )  # fmt: skip
             snapshot = store.start()
         else:
-            snapshot = build_snapshot(Path(cfg.corpus.path), builder, p.limits.max_total_spans)
+            lim = p.limits
+            snapshot = build_snapshot(
+                Path(cfg.corpus.path), builder, lim.max_total_spans, lim.max_total_vectors
+            )
         if cached:
-            cached.save([s.embed_text for s in snapshot.spans])  # only live spans stay
+            cached.save(embed_texts(snapshot.spans))  # only live spans stay
         if gate:
             gate.warn_if_corpus_differs(snapshot.spans)
         retriever = SnapshotRetriever(snapshot, embedder, p.name)

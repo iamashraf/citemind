@@ -1,18 +1,28 @@
 {
   "model": "nomic-embed-text",
+  "scheme": "subspans-max-v1",
   "corpus": "corpus/synapse-docs",
   "documents": 33,
   "spans": 189,
+  "vectors": 643,
   "embed_calls_batch": 32,
   "keep_alive": "30m",
-  "model_load_probe_s": 0.013,
-  "cold_empty_cache_s": 3.361,
-  "warm_cache_s": 0.023,
-  "warm_cache_file_load_s": 0.0019,
-  "uncached_baseline_s": 3.317,
-  "speedup_cold_over_warm": 149.3,
-  "cache_file_bytes": 629806,
-  "bytes_per_span": 3332,
+  "measured": "2026-12-22",
+  "cold_empty_cache_s": 5.036,
+  "warm_cache_s": 0.027,
   "vectors_identical_cold_vs_warm": true,
-  "extrapolated_max_total_spans_20000_cache_mb": 66.6
+  "cache_file_bytes": 2140718,
+  "bytes_per_vector": 3329,
+  "baseline_sections_only": {
+    "vectors": 189,
+    "cold_empty_cache_s": 1.579,
+    "warm_cache_s": 0.013,
+    "cache_file_bytes": 629806
+  },
+  "ground_p50_ms": 9.7,
+  "ground_p95_ms": 11.5,
+  "baseline_ground_p50_ms": 8.6,
+  "baseline_ground_p95_ms": 9.9,
+  "ground_latency_note": "100 calls, plain loop, SnapshotRetriever.search incl. one nomic query embedding",
+  "extrapolated_max_total_vectors_80000_cache_mb": 266.3
 }

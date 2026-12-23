@@ -17,6 +17,7 @@ from citemind.config import DEFAULT_PATH, load_config
 from citemind.llm import Embedder, OllamaClient
 from citemind.provider.snapshot import Snapshot, build_snapshot
 from citemind.provider.spans import normalise
+from citemind.provider.subspans import SCHEME
 
 TUNE_PATH = Path("data/eval/answers_tune.jsonl")
 LABELS = frozenset({"public", "verified"})  # what Synapse sends
@@ -91,6 +92,7 @@ def report(questions: list[Question], min_score: float, low: float, model: str =
         f"  min_score: {min_score:.4f}",
         f"  low_confidence_score: {low:.4f}",
         f"  calibrated_model: {model}",
+        f"  calibrated_scheme: {SCHEME}",
     ]
     return "\n".join(lines)
 

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from citemind.provider.records import DocumentRecord
+from citemind.provider.subspans import sub_texts
 
 _HEADING = re.compile(r"(#{1,3}) +(\S.*?) *#*$")
 _FENCE = re.compile(r"```|~~~")
@@ -30,6 +31,12 @@ class Span:
     def embed_text(self) -> str:
         heading = self.heading_path[-1] if self.heading_path else self.title
         return f"{self.title} > {heading}\n{self.text}"
+
+    @property
+    def sub_embed_texts(self) -> tuple[str, ...]:
+        """One text per paragraph, list item and table row, headed like embed_text."""
+        heading = self.heading_path[-1] if self.heading_path else self.title
+        return tuple(f"{self.title} > {heading}\n{t}" for t in sub_texts(self.text))
 
 
 def is_iso_date(value: str) -> bool:

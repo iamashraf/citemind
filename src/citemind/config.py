@@ -6,6 +6,8 @@ from pathlib import Path
 
 import yaml
 
+from citemind.provider.subspans import SCHEME
+
 DEFAULT_PATH = Path("config.yaml")
 
 
@@ -75,6 +77,7 @@ class Limits:
     max_document_bytes: int = 262_144  # ingest only: the largest text a PUT may carry
     max_documents: int = 1000  # ingest only
     max_total_spans: int = 20_000  # whole store, ~60 MB of vectors; a PUT or seed over it fails
+    max_total_vectors: int = 80_000  # sections plus sub-spans, 4 per span; a PUT or seed over fails
 
 
 @dataclass
@@ -113,14 +116,19 @@ class Provider:
     ingest_dir: str | None = None  # the document store; seeded from corpus.path once
     ingest_labels: list[str] | None = None  # allowlist for PUT labels; unset: any label
     calibrated_model: str | None = None  # the embedding model min_score was measured with
+    calibrated_scheme: str | None = None  # what is embedded (sub-spans or not) when it was measured
     embed_keep_alive: str = "30m"  # with units: Ollama reads a bare number as seconds
     vector_cache_dir: str | None = None  # read-only mode only: the ingest store keeps its own cache
     answerability: Answerability | None = None  # unset: no second gate
 
     def check_model(self, embedding_model: str | None) -> None:
         # shortcut: None skips the check for library callers; the CLI always passes the model
-        if embedding_model is not None and self.calibrated_model != embedding_model:
+        if embedding_model is None:
+            return
+        if self.calibrated_model != embedding_model:
             raise ValueError("provider.calibrated_model differs from rag.embedding_model")
+        if self.calibrated_scheme != SCHEME:
+            raise ValueError(f"provider.calibrated_scheme must be {SCHEME}: run citemind calibrate")
 
 
 @dataclass

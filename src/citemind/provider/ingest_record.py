@@ -8,11 +8,11 @@ never replaced.
 import hashlib
 import json
 import re
-from collections.abc import Container, Iterable
+from collections.abc import Container
 from datetime import UTC, date, datetime, timedelta
 
 from citemind.provider.records import DocumentRecord
-from citemind.provider.spans import Span
+from citemind.provider.snapshot import Snapshot
 
 DOC_ID = re.compile(r"[a-z][a-z0-9-]{0,40}")
 DOC_ID_PATTERN = f"^{DOC_ID.pattern}$"  # anchored: a host may use re.search
@@ -56,9 +56,16 @@ def max_spans(max_document_bytes: int) -> int:
     return max(1, max_document_bytes // SPAN_BYTES)
 
 
-def span_room(held: Iterable[Span], gone: set[str], added: int, cap: int) -> None:
-    """413 when the store, less the documents in gone, plus added spans would pass cap."""
-    if sum(1 for s in held if s.doc_id not in gone) + added > cap:
+# vectors a document may embed per span it may hold: its section and sub-spans
+VECTORS_PER_SPAN = 4
+
+
+def room_for(
+    snap: Snapshot, gone: set[str], spans: int, vectors: int, caps: tuple[int, int]
+) -> None:
+    """413 when the store, less the documents in gone, plus these spans and vectors passes a cap."""
+    held = sum(1 for s in snap.spans if s.doc_id not in gone)
+    if held + spans > caps[0] or snap.vector_count(gone) + vectors > caps[1]:
         raise Rejected(413, "too_many_spans", "total")
 
 

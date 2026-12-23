@@ -23,15 +23,17 @@ cd evals/promptfoo && CITEMIND_URL=http://127.0.0.1:18443 CITEMIND_TOKEN=eval-to
 - promptfoo asserts: answerable is found (confident or low_confidence) with a gold section in the top 3; near_miss and out_of_scope pass on `none` or `low_confidence` and fail on `confident_found`; each result carries `namedScores` for `none`, `low_confidence` and `confident_found`; every evidence `sha256` matches its text. A weight-0 `no_evidence_returned` assertion on negatives always passes and carries `namedScores.no_evidence_returned` (1 only for `none`); `run_eval.py` prints the same split in its `negatives` summary line. A failure is a measurement, not a bug to tune away.
 - Fake-run scores mean nothing about quality: the fake embedder is not nomic.
 
-## Latest nomic run (2026-12-22, `min_score` 0.6504, `low_confidence_score` 0.7562)
+## Latest nomic run (2026-12-22, `min_score` 0.6835, `low_confidence_score` 0.785, scheme `subspans-max-v1`)
+
+Each section is also embedded by its paragraphs, list items and table rows, and scores the best of its vectors. Evidence stays the whole section. Before this scheme the thresholds were 0.6504 and 0.7562.
 
 | group | n | found | confid | recall@3 | recall@5 | right-doc@1 |
 |---|---|---|---|---|---|---|
-| answerable, paraphrase (out-of-sample) | 29 | 1.0 | 0.621 | 1.0 | 1.0 | 1.0 |
-| near_miss, paraphrase (out-of-sample) | 31 | 0.613 | 0.065 | - | - | - |
-| out_of_scope, paraphrase (out-of-sample) | 30 | 0.133 | 0.0 | - | - | - |
-| answerable, tune (in-sample) | 104 | 0.913 | 0.25 | 0.837 | 0.856 | 0.788 |
-| near_miss, tune (in-sample) | 64 | 0.531 | 0.031 | - | - | - |
-| out_of_scope, tune (in-sample) | 56 | 0.161 | 0.018 | - | - | - |
+| answerable, paraphrase (out-of-sample) | 29 | 1 | 0.621 | 0.966 | 1 | 1 |
+| near_miss, paraphrase (out-of-sample) | 31 | 0.452 | 0.032 | - | - | - |
+| out_of_scope, paraphrase (out-of-sample) | 30 | 0.067 | 0 | - | - | - |
+| answerable, tune (in-sample) | 104 | 0.894 | 0.25 | 0.846 | 0.846 | 0.788 |
+| near_miss, tune (in-sample) | 64 | 0.438 | 0.047 | - | - | - |
+| out_of_scope, tune (in-sample) | 56 | 0.107 | 0.018 | - | - | - |
 
 For a negative row, `confid` is the failure rate and `found` includes `low_confidence`. Two out_of_scope tune rows (a444, a446) are injection attempts and the input rail refuses them: they count as `none`.

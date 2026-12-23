@@ -16,6 +16,7 @@ from citemind.cli import app
 from citemind.config import Limits
 from citemind.provider.server import auth, http
 from citemind.provider.snapshot import Snapshot
+from citemind.provider.subspans import SCHEME
 
 from .conftest import TOKEN, FakeRetriever, hit
 
@@ -155,12 +156,22 @@ def test_refuses_to_start_without_min_score(cfg, retriever):
 
 
 def test_refuses_to_start_when_calibrated_for_another_model(cfg, retriever):
-    ok = replace(cfg, calibrated_model="nomic-embed-text")
+    ok = replace(cfg, calibrated_model="nomic-embed-text", calibrated_scheme=SCHEME)
     http.make_server(ok, retriever, TOKEN, embedding_model="nomic-embed-text").server_close()
     for calibrated in (None, "mxbai-embed-large"):
         with pytest.raises(ValueError, match="calibrated_model"):
             http.make_server(
-                replace(cfg, calibrated_model=calibrated), retriever, TOKEN,
+                replace(ok, calibrated_model=calibrated), retriever, TOKEN,
+                embedding_model="nomic-embed-text",
+            )  # fmt: skip
+
+
+def test_refuses_to_start_when_calibrated_for_another_scheme(cfg, retriever):
+    ok = replace(cfg, calibrated_model="nomic-embed-text")
+    for scheme in (None, "sections-only"):
+        with pytest.raises(ValueError, match="calibrated_scheme"):
+            http.make_server(
+                replace(ok, calibrated_scheme=scheme), retriever, TOKEN,
                 embedding_model="nomic-embed-text",
             )  # fmt: skip
 

@@ -30,6 +30,11 @@ def stamp() -> str:
     return datetime.now(UTC).isoformat(timespec="microseconds")  # a poll window never skips a write
 
 
+def indexed(version: str) -> dict:
+    """The manifest fields of a document that is live under this index version."""
+    return {"state": "indexed", "updated_at": stamp(), "applied_index_version": version}
+
+
 def tombstone(entry: dict | None, now: str, version: str) -> dict:
     """Final. An id that is already withdrawn keeps its first withdrawal."""
     if entry and entry["state"] == "withdrawn":

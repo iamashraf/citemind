@@ -7,16 +7,16 @@ assignment, so a reader sees one revision of a document, never two.
 
 import logging
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
 import httpx
-import numpy as np
 
 from citemind.llm import Embedder
 from citemind.provider.ingest_record import (
+    VECTORS_PER_SPAN,
     Rejected,
     invalid,
     max_body_bytes,
@@ -24,14 +24,22 @@ from citemind.provider.ingest_record import (
     parse_put,
     record_sha256,
     room,
-    span_room,
+    room_for,
     to_record,
     tomb_room,
     valid_id,
 )
-from citemind.provider.snapshot import Snapshot, derive, embed_spans, snapshot_of
+from citemind.provider.snapshot import (
+    NO_VECTORS,
+    Snapshot,
+    Vectors,
+    derive,
+    embed_document,
+    embed_texts,
+    snapshot_of,
+)
 from citemind.provider.spans import Span, split_spans
-from citemind.provider.store_disk import BLOB_KEYS, ENTRY_KEYS, Disk, stamp, tombstone
+from citemind.provider.store_disk import BLOB_KEYS, ENTRY_KEYS, Disk, indexed, stamp, tombstone
 
 log = logging.getLogger("citemind.provider")
 WAIT_S = 10.0  # how long a write waits for the lock before 503 busy
@@ -52,12 +60,13 @@ class DocumentStore:
         max_documents: int = 1000,
         wait: float = WAIT_S,
         max_total_spans: int = 20_000,
+        max_total_vectors: int = 80_000,
     ):
         self.embedder, self.seed, self.allowed = embedder, seed, allowed_labels
         self.model = embedder.model  # a delete needs no embedder, only the model name
         self.disk = Disk(root, lambda step: self.checkpoint(step))
         self.max_bytes, self.max_documents, self.wait = max_document_bytes, max_documents, wait
-        self.max_total_spans = max_total_spans
+        self.caps = (max_total_spans, max_total_vectors)
         self.max_spans = max_spans(max_document_bytes)  # published in capabilities
         self.on_change: Callable[[Snapshot], None] | None = None  # runs inside the writer lock
         self.checkpoint: Callable[[str], None] = lambda step: None  # a seam for kill tests
@@ -93,7 +102,7 @@ class DocumentStore:
             records = [self.disk.record(i, e) for i, e in live]
         except ValueError, KeyError:
             raise ValueError("the ingest manifest or a stored document is unreadable") from None
-        snap = snapshot_of(records, self.embedder, skipped, self.max_total_spans)
+        snap = snapshot_of(records, self.embedder, skipped, *self.caps)
         if seeded:
             for entry in manifest.values():
                 if entry["state"] == "withdrawn":
@@ -158,15 +167,11 @@ class DocumentStore:
             return self._state(doc_id, entry, snap.index_version)
         return None
 
-    def _embed(self, doc_id: str, spans: list[Span]) -> np.ndarray:
-        snap = self.snapshot
-        known = {
-            s.embed_text: snap.vectors[i] for i, s in enumerate(snap.spans) if s.doc_id == doc_id
-        }
+    def _embed(self, doc_id: str, spans: list[Span]) -> Vectors:
         if not self._embeds.acquire(blocking=False):
             raise Rejected(503, "busy")  # ground keeps the embedder: writes wait their turn
         try:
-            return embed_spans(spans, self.embedder, known, EMBED_TIMEOUT_S)
+            return embed_document(self.snapshot, doc_id, spans, self.embedder, EMBED_TIMEOUT_S)
         except httpx.HTTPError, OSError, TimeoutError:
             raise Rejected(503, "unavailable") from None  # the live snapshot is untouched
         finally:
@@ -182,10 +187,11 @@ class DocumentStore:
         sha = record_sha256(rec)
         repeat = self._current(doc_id, rec, sha)  # no lock, no embed: a repeat is cheap
         spans = split_spans(to_record(rec))
-        if len(spans) > self.max_spans:  # before any embedding
-            raise Rejected(413, "too_many_spans", "text")
+        added = len(embed_texts(spans))
+        if len(spans) > self.max_spans or added > VECTORS_PER_SPAN * self.max_spans:
+            raise Rejected(413, "too_many_spans", "text")  # before any embedding
         old = rec["supersedes"]
-        span_room(self.snapshot.spans, {doc_id, *old}, len(spans), self.max_total_spans)
+        room_for(self.snapshot, {doc_id, *old}, len(spans), added, self.caps)
         entry = {k: rec[k] for k in ENTRY_KEYS} | {"record_sha256": sha}
         if repeat and dry_run:
             return repeat, "valid"
@@ -202,15 +208,11 @@ class DocumentStore:
                 self._publish()
                 return repeat, "noop"
             room(self._manifest, doc_id, old, self.max_documents)
-            span_room(self.snapshot.spans, {doc_id, *old}, len(spans), self.max_total_spans)  # M10
+            room_for(self.snapshot, {doc_id, *old}, len(spans), added, self.caps)  # M10
             if dry_run:
                 snap = derive(self.snapshot, frozenset({doc_id, *old}), spans, vectors, self.model)
-                now = {
-                    "state": "indexed",
-                    "updated_at": stamp(),
-                    "applied_index_version": snap.index_version,
-                }
-                return self._state(doc_id, entry | now, snap.index_version), "valid"
+                now = entry | indexed(snap.index_version)
+                return self._state(doc_id, now, snap.index_version), "valid"
 
             def edit(m: dict, version: str) -> None:
                 now = stamp()
@@ -270,13 +272,12 @@ class DocumentStore:
         self,
         edit: Callable[[dict, str], None],
         drop: set[str],
-        spans: list[Span] | None = None,
-        vectors: np.ndarray | None = None,
+        spans: Sequence[Span] = (),
+        vectors: Vectors = NO_VECTORS,
         blob: tuple[str, dict] | None = None,
     ) -> None:
         """Called under the writer lock. Build beside, store, commit once, swap once."""
-        rows = np.zeros((0, 0), np.float32) if vectors is None else vectors
-        snap = derive(self.snapshot, frozenset(drop), spans or [], rows, self.model)
+        snap = derive(self.snapshot, frozenset(drop), list(spans), vectors, self.model)
         manifest = dict(self._manifest)
         edit(manifest, snap.index_version)
         try:
