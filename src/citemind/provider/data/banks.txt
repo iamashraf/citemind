@@ -1,0 +1,49 @@
+# Other UK banks and building societies, one per line, lowercase. Ambiguous words are multi-word.
+# A name that any served document contains is ignored at index build.
+barclays
+barclaycard
+lloyds
+lloyds bank
+bank of scotland
+halifax
+natwest
+nat west
+royal bank of scotland
+rbs
+ulster bank
+hsbc
+first direct
+santander
+nationwide building society
+tsb
+metro bank
+monzo
+starling
+revolut
+chase bank
+atom bank
+virgin money
+clydesdale
+yorkshire bank
+co-operative bank
+the co-operative bank
+coventry building society
+leeds building society
+yorkshire building society
+skipton building society
+principality building society
+newcastle building society
+cumberland building society
+post office money
+nutmeg
+wise
+paypal
+tesco bank
+sainsbury's bank
+m&s bank
+aldermore
+shawbrook
+handelsbanken
+c. hoare
+coutts
+close brothers

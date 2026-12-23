@@ -2,15 +2,20 @@
 
 import httpx
 
+from citemind.config import Scope
 from citemind.llm import Embedder
+from citemind.provider.scope import ScopeIndex
 from citemind.provider.server.ground import DeadlineExceeded, Hit
 from citemind.provider.snapshot import Snapshot
 from citemind.provider.spans import evidence_id
 
 
 class SnapshotRetriever:
-    def __init__(self, snapshot: Snapshot, embedder: Embedder, name: str):
+    def __init__(
+        self, snapshot: Snapshot, embedder: Embedder, name: str, scope: Scope | None = None
+    ):
         self.snapshot, self.embedder, self.name = snapshot, embedder, name
+        self.scope = ScopeIndex.build(snapshot.spans, scope) if scope else None
 
     @property
     def index_version(self) -> str:

@@ -49,6 +49,14 @@ provider:
   embed_keep_alive: 30m
   # vectors survive a restart here, so only changed spans are re-embedded (no document text inside)
   vector_cache_dir: data/provider/cache
+  # Typed scope guard (no model, under 1 ms): other banks, own-account notes, unknown product
+  # variants, unattested qualifiers. Off by default; each rule has its own switch.
+  # scope:
+  #   enabled: true
+  #   banks: true
+  #   own_account: true
+  #   catalogue: true
+  #   qualifiers: true
   # Optional answerability gate (off when absent). Paste the block `citemind answerability build` prints.
   # answerability:
   #   model_dir: data/provider/answerability
