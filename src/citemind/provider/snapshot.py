@@ -50,6 +50,8 @@ def _version(spans: list[Span], model: str) -> str:
         fields = (
             s.doc_id,
             str(s.n),
+            s.title,
+            " > ".join(s.heading_path),
             s.text,
             ",".join(sorted(s.labels)),
             s.effective_date,

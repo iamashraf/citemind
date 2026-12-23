@@ -5,6 +5,7 @@ import re
 from dataclasses import replace
 from pathlib import Path
 
+import httpx
 import pytest
 from typer.testing import CliRunner
 
@@ -121,6 +122,7 @@ def test_generate_then_train_writes_the_model_manifest_and_a_config_block(
     block = build_mod.config_block(cfg, out, built)
     assert f"min_logit: {built.min_logit}" in block and built.corpus_sha256 in block
     assert f"calibrated_base: {BASE_MODEL}" in block
+    assert 0 <= built.counts["gate_spans_held_out_pct"] <= 100
     assert built.rates["answerable"] > 0 and built.counts["pairs_kept"] <= built.counts["pairs"]
 
 
@@ -152,6 +154,18 @@ def test_the_generator_is_unloaded_even_when_it_fails(cfg, embedder, tmp_path):
     with pytest.raises(RuntimeError):
         build_mod.build(cfg, tmp_path / "w", tmp_path / "o", embedder, generator=gen)
     assert gen.unloaded == 1
+
+
+def test_a_failing_unload_does_not_hide_the_error_that_came_first(cfg, embedder, tmp_path):
+    class Broken(FakeGenerator):
+        def chat(self, *a, **k):
+            raise RuntimeError("boom")
+
+        def unload(self):
+            raise httpx.ConnectError("ollama is down")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        build_mod.build(cfg, tmp_path / "w", tmp_path / "o", embedder, generator=Broken())
 
 
 def test_a_bad_reply_is_retried_and_then_counted_not_fatal():

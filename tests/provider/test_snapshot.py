@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from citemind.provider.snapshot import build_snapshot
+from citemind.provider.snapshot import _version, build_snapshot
 
 SEED = Path("/Users/<you>/github_space/synapse/seed/sample-bank/knowledge/docs")
 PUBLIC = frozenset({"public"})
@@ -69,6 +69,15 @@ def test_index_version_stable_and_sensitive(write_docs, doc, embedder, tmp_path)
         assert build_snapshot(write_docs(change), embedder).index_version != v
         write_docs(base)
     assert build_snapshot(tmp_path, embedder).index_version == v
+
+
+@pytest.mark.parametrize("field,value", [("title", "Other"), ("heading_path", ("Fees", "Late"))])
+def test_a_title_or_heading_change_alone_changes_the_index_version(
+    write_docs, doc, embedder, field, value
+):
+    spans = build_snapshot(write_docs({"a.md": doc(body="one")}), embedder).spans
+    edited = [dataclasses.replace(spans[0], **{field: value}), *spans[1:]]
+    assert _version(edited, "m") != _version(spans, "m")  # evidence shows both; the host caches
 
 
 def test_snapshot_is_immutable(write_docs, doc, embedder):

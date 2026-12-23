@@ -5,12 +5,14 @@ not say it) and oos (about something else). One model, one request at a time, un
 """
 
 import json
+import logging
 from typing import Protocol
 
 import httpx
 
 from citemind.provider.spans import Span
 
+log = logging.getLogger("citemind.answerability")
 TRIES = 3
 ANS_PER_SPAN = 4
 NEAR_CALLS = 3  # near-miss prompts per document, six questions each
@@ -89,5 +91,8 @@ def generate(client: Generator, spans: list[Span], about: str) -> tuple[list[dic
             failed += found is None
             raw += [{"kind": kind, "doc": doc, "span": sid, "q": q.strip()} for q in found or []]
     finally:
-        client.unload()  # one model at a time: free the memory before the next step
+        try:
+            client.unload()  # one model at a time: free the memory before the next step
+        except (httpx.HTTPError, OSError) as err:  # never replace the error that got us here
+            log.warning("could not unload the question model: %s", type(err).__name__)
     return raw, failed

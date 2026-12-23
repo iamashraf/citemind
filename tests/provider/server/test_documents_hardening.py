@@ -41,9 +41,7 @@ def test_a_deeply_nested_body_is_a_422_not_a_500(server):
 
 
 @pytest.mark.parametrize("flag", ["True", "yes", "TRUE0"])
-def test_a_dry_run_flag_that_is_not_true_or_false_is_422_and_stores_nothing(
-    server, put_body, flag
-):
+def test_a_dry_run_flag_that_is_not_true_or_false_is_422_and_stores_nothing(server, put_body, flag):
     path = f"/v1/documents/fees?dry_run={flag}"
     status, _, body = server.client.request("PUT", path, put_body(), token=WRITE)
     if flag == "True":  # case-insensitive true is a dry run

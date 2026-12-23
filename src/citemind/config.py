@@ -1,5 +1,6 @@
 """Typed access to config.yaml."""
 
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -88,6 +89,12 @@ class Answerability:
     model_dir: str  # a cross-encoder written by `citemind answerability build`
     min_logit: float  # raw logit: the best of the top two spans must reach it
     calibrated_base: str  # the base model the build trained from; the build manifest must agree
+
+    def __post_init__(self):
+        ok = isinstance(self.min_logit, int | float) and not isinstance(self.min_logit, bool)
+        if not ok or not math.isfinite(self.min_logit):  # a string, NaN or inf would never gate
+            raise ValueError("provider.answerability.min_logit must be a finite number")
+        self.min_logit = float(self.min_logit)
 
 
 @dataclass

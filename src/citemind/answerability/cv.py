@@ -1,6 +1,12 @@
-"""Out-of-fold scores: every document is scored by a model that never trained on it."""
+"""Out-of-fold scores: a question is scored by a model that never saw its document.
 
-from dataclasses import dataclass
+The split is by document, for questions and for spans. A fold's model trains on no pair whose
+question or span belongs to a held-out document, so held-out spans are never seen as negatives.
+A retrieval row's top spans can still belong to other folds' documents, which the model did train
+on as sections. Oof.held records which top spans are held out; the build reports the share.
+"""
+
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
@@ -28,6 +34,11 @@ class Trainer(Protocol):
 class Oof:
     pairs: list[float]  # one logit per training pair
     retr: list[list[float]]  # per retrieval row, one logit per span in its top list
+    held: list[list[bool]] = field(default_factory=list)  # per top span: its document was held out
+
+
+def span_doc(span: str) -> str:
+    return span.rsplit("#s", 1)[0]
 
 
 def fold_of(docs: set[str], folds: int) -> dict[str, int]:
@@ -41,10 +52,13 @@ def fold_of(docs: set[str], folds: int) -> dict[str, int]:
 def cross_validate(
     pairs: list[dict], retr: list[dict], trainer: Trainer, folds: int = FOLDS
 ) -> Oof:
-    fold = fold_of({p["doc"] for p in pairs} | {r["doc"] for r in retr}, folds)
-    out = Oof([0.0] * len(pairs), [[] for _ in retr])
+    docs = {p["doc"] for p in pairs} | {span_doc(p["span"]) for p in pairs}
+    docs |= {r["doc"] for r in retr} | {span_doc(s) for r in retr for s in r["top"]}
+    fold = fold_of(docs, folds)
+    out = Oof([0.0] * len(pairs), [[] for _ in retr], [[] for _ in retr])
     for f in range(folds):
-        model = trainer.fit([p for p in pairs if fold[p["doc"]] != f])
+        train = [p for p in pairs if f not in (fold[p["doc"]], fold[span_doc(p["span"])])]
+        model = trainer.fit(train)
         mine = [i for i, p in enumerate(pairs) if fold[p["doc"]] == f]
         scores = model.predict([(pairs[i]["q"], pairs[i]["span"]) for i in mine])
         for i, s in zip(mine, scores, strict=True):
@@ -56,6 +70,7 @@ def cross_validate(
         for i in rows:
             n = len(retr[i]["top"])
             out.retr[i] = scores[at : at + n]
+            out.held[i] = [fold[span_doc(s)] == f for s in retr[i]["top"]]
             at += n
         del model  # one model in memory at a time
     return out

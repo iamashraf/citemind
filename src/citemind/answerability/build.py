@@ -4,7 +4,6 @@ Each heavy step is a flag. The functions take their model clients as arguments, 
 sequence runs on fakes in the tests.
 """
 
-import hashlib
 import json
 import logging
 from dataclasses import dataclass
@@ -16,10 +15,10 @@ from citemind.answerability import calibrate, cv, pairs, questions
 from citemind.answerability.paths import refuse_eval_paths
 from citemind.config import Config
 from citemind.llm import Embedder
-from citemind.provider.answerability import BASE_MODEL, MANIFEST
-from citemind.provider.calibrate import LABELS
+from citemind.provider.answerability import BASE_MODEL, MANIFEST, corpus_sha256, gate_spans
+from citemind.provider.server.ground import GATE_SPANS
 from citemind.provider.snapshot import read_folder
-from citemind.provider.spans import Span, evidence_sha256, split_spans
+from citemind.provider.spans import split_spans
 
 log = logging.getLogger("citemind.answerability")
 QUESTIONS = "questions.json"
@@ -36,11 +35,6 @@ class Built:
     corpus_sha256: str
     counts: dict[str, int]
     rates: dict[str, float]  # out-of-fold found rates at min_logit, behind the dense gate
-
-
-def corpus_sha256(spans: list[Span]) -> str:
-    lines = sorted(f"{questions.span_id(s)} {evidence_sha256(s.text)}" for s in spans)
-    return hashlib.sha256("\n".join(lines).encode()).hexdigest()
 
 
 def _embed(embedder: Embedder, texts: list[str]) -> np.ndarray:
@@ -70,10 +64,7 @@ def build(
     if min_score is None:
         raise ValueError("provider.min_score is unset: run citemind calibrate first")
     records, _ = read_folder(Path(cfg.corpus.path))
-    spans = [
-        s for r in records for s in split_spans(r)
-        if s.labels and s.labels <= LABELS and not s.superseded_by
-    ]  # fmt: skip
+    spans = gate_spans([s for r in records for s in split_spans(r)])
     if generator:  # first, so the generator is unloaded before the embedder loads
         raw, failed = questions.generate(generator, spans, about)
         work.mkdir(parents=True, exist_ok=True)
@@ -108,9 +99,12 @@ def build(
         "base": BASE_MODEL, "min_logit": min_logit, "min_score": min_score,
         "embedding_model": cfg.rag.embedding_model, "corpus_sha256": digest,
     }, indent=1))  # fmt: skip
+    top2 = [h for held in second.held for h in held[:GATE_SPANS]]
     counts = {"questions": len(rows), "pairs": len(all_pairs), "pairs_kept": len(kept),
               "answerable_dropped": len(cleaned.mislabelled),
-              "near_miss_dropped": len(cleaned.answered)}  # fmt: skip
+              "near_miss_dropped": len(cleaned.answered),
+              # the rest of the top spans were trained on as sections by the fold's model
+              "gate_spans_held_out_pct": round(100 * sum(top2) / max(len(top2), 1))}  # fmt: skip
     return Built(
         min_logit, digest, counts, calibrate.found_rates(retr, second, min_score, min_logit)
     )

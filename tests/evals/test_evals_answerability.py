@@ -42,3 +42,26 @@ def test_the_flag_needs_a_configured_gate_and_the_real_embedder(monkeypatch, cap
     with pytest.raises(SystemExit):
         run_eval.main()
     assert "--answerability needs provider.answerability" in capsys.readouterr().err
+
+
+def test_in_a_gate_run_even_the_paraphrase_rows_are_in_sample_for_the_gate():
+    row = {
+        "id": "q",
+        "kind": "near_miss",
+        "source": "paraphrase",
+        "gold_docs": [],
+        "gold_spans": [],
+    }
+    got = run_eval.score(row, {"http": 200, "status": "none"}, 1.0)
+    plain = run_eval.summarise([got])
+    gated = run_eval.summarise([got], run_eval.GATE_SAMPLE)
+    assert plain["near_miss/paraphrase"]["sample"] == "out-of-sample"
+    assert "out-of-sample" not in str(gated)
+    assert "in-sample for the gate (document level)" in run_eval.table(gated, gate=True)
+    assert "in-sample for the gate" not in run_eval.table(plain)
+
+
+def test_overlap_counts_eval_rows_that_nearly_repeat_a_generated_question():
+    rows = [{"question": "What is the late payment fee?"}, {"question": "Can I fly to Mars?"}]
+    made = [{"q": "What is the late payment fee on my card?"}, {"q": "Where is the cafe?"}]
+    assert run_eval.overlap(rows, made) == {"eval_rows": 2, "near_duplicate": 1, "generated": 2}

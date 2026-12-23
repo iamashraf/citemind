@@ -22,6 +22,9 @@ from citemind.provider.ingest_record import RESERVED, record_sha256
 from citemind.provider.records import DocumentRecord
 from citemind.provider.snapshot import read_folder
 
+ENTRY_KEYS = ("revision", "content_sha256", "labels", "effective_date", "tags", "supersedes")
+BLOB_KEYS = ("id", "text", "labels", "effective_date", "tags", "approved_by", "source")
+
 
 def stamp() -> str:
     return datetime.now(UTC).isoformat(timespec="microseconds")  # a poll window never skips a write

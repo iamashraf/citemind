@@ -1,7 +1,11 @@
 """The serve side of the gate: text format, ScorerGate, load_gate, the lazy CrossEncoderScorer."""
 
 import json
+import logging
 import sys
+import threading
+import time
+import types
 from dataclasses import replace
 from pathlib import Path
 
@@ -13,11 +17,14 @@ from typer.testing import CliRunner
 
 from citemind.cli import app
 from citemind.config import Answerability, load_config
+from citemind.provider import answerability as answerability_mod
 from citemind.provider.answerability import (
     BASE_MODEL,
     MANIFEST,
     CrossEncoderScorer,
     ScorerGate,
+    corpus_sha256,
+    gate_spans,
     load_gate,
     pair_text,
 )
@@ -56,7 +63,7 @@ def test_scoring_after_the_deadline_is_none_even_if_the_scorer_finished():
 
 def build_dir(tmp_path, **manifest):
     (tmp_path / MANIFEST).write_text(json.dumps({
-        "base": BASE_MODEL, "min_score": REPO_CONFIG.provider.min_score,
+        "base": BASE_MODEL, "min_score": REPO_CONFIG.provider.min_score, "min_logit": -2.4,
         "embedding_model": REPO_CONFIG.provider.calibrated_model, **manifest,
     }))  # fmt: skip
     return Answerability(str(tmp_path), -2.4, BASE_MODEL)
@@ -81,6 +88,38 @@ def test_a_model_built_for_something_else_is_refused(tmp_path, key):
         load_gate(provider(tmp_path, **{key: "other"}), FakeScorer())
 
 
+@pytest.mark.parametrize("other", [-2.5, "-2.4", None])
+def test_a_threshold_that_differs_from_the_manifest_is_refused(tmp_path, other):
+    cfg = provider(tmp_path, min_logit=other)  # a hand edit or a stale paste of the config block
+    with pytest.raises(ValueError, match="differs from the build's manifest"):
+        load_gate(cfg, FakeScorer())
+
+
+@pytest.mark.parametrize("bad", ["-2.4", float("nan"), float("inf"), -float("inf"), True, None])
+def test_the_config_threshold_must_be_a_finite_number(bad):
+    with pytest.raises(ValueError, match="finite number"):
+        Answerability("m", bad, BASE_MODEL)
+    assert Answerability("m", -2, BASE_MODEL).min_logit == -2.0
+
+
+def test_a_served_corpus_that_differs_from_the_build_is_warned_about_not_refused(tmp_path, caplog):
+    spans = [hit_span("a", "Body.")]
+    built = corpus_sha256(gate_spans(spans))
+    gate = load_gate(provider(tmp_path, corpus_sha256=built), FakeScorer())
+    with caplog.at_level(logging.WARNING, "citemind.provider"):
+        gate.warn_if_corpus_differs(spans)
+        assert not caplog.records
+        gate.warn_if_corpus_differs([hit_span("a", "Changed.")])
+    assert "differs" in caplog.text
+    gate.close()
+
+
+def hit_span(doc, text):
+    from citemind.provider.spans import Span
+
+    return Span(doc, 0, "T", ("T",), text, frozenset({"public"}), "2026-01-01", None)
+
+
 def test_a_model_dir_without_a_manifest_is_refused(tmp_path):
     cfg = replace(REPO_CONFIG.provider, answerability=Answerability(str(tmp_path), 0.0, BASE_MODEL))
     with pytest.raises(ValueError, match="build it first"):
@@ -101,6 +140,50 @@ def test_without_sentence_transformers_the_error_says_how_to_install_it(tmp_path
 def test_the_scorer_is_not_loaded_until_used(tmp_path):
     scorer = CrossEncoderScorer(tmp_path / "nope")  # no error, no import
     assert scorer._model is None
+
+
+def test_any_exception_while_loading_the_model_is_a_start_error(tmp_path, monkeypatch):
+    class Broken:
+        def __init__(self, *a, **k):
+            raise ImportError("inside transformers")
+
+    monkeypatch.setitem(
+        sys.modules, "torch", types.SimpleNamespace(nn=types.SimpleNamespace(Identity=object))
+    )
+    monkeypatch.setitem(
+        sys.modules, "sentence_transformers", types.SimpleNamespace(CrossEncoder=Broken)
+    )
+    with pytest.raises(ValueError, match="cannot load.*ImportError"):
+        CrossEncoderScorer(tmp_path).load()
+
+
+def test_a_hung_scorer_is_logged_once_then_answers_fast_and_never_blocks_exit(monkeypatch, caplog):
+    monkeypatch.setattr(answerability_mod, "STALL_S", 0.05)
+    scorer = FakeScorer(delay=1.0)
+    gate = ScorerGate(scorer, 0.0)
+    with pytest.raises(DeadlineExceeded):
+        gate.passes("q", [hit(1)], 0.02)  # the worker is now stuck in the scorer
+    time.sleep(0.1)
+    start = time.monotonic()
+    with caplog.at_level(logging.WARNING, "citemind.provider"):
+        for _ in range(3):
+            with pytest.raises(RuntimeError, match="stalled"):
+                gate.passes("q", [hit(1)], 5.0)  # 503 at once, not after the 5 s deadline
+    assert time.monotonic() - start < 0.5 and len(scorer.calls) == 1  # nothing queued behind it
+    assert caplog.text.count("answerability scorer busy") == 1
+    gate.close()  # does not wait for the running scorer
+    assert time.monotonic() - start < 0.5
+    worker = next(t for t in threading.enumerate() if t.name == "answerability")
+    assert worker.daemon  # the interpreter exit does not join it
+
+
+def test_close_cancels_the_queued_work():
+    gate = ScorerGate(FakeScorer(delay=0.3), 0.0)
+    with pytest.raises(DeadlineExceeded):
+        gate.passes("q", [hit(1)], 0.01)  # running
+    with pytest.raises(DeadlineExceeded):
+        gate.passes("q", [hit(1)], 0.01)  # queued behind it, cancelled by its own deadline
+    gate.close()
 
 
 def write_config(tmp_path, answerability):

@@ -12,7 +12,9 @@ and confident_found. An answerable row is scored on found (either found outcome)
 fails on confident_found, and its found rate (low_confidence included) is reported beside it.
 The tune rows are in-sample: min_score and low_confidence_score were calibrated on them. Only the
 paraphrase rows are out-of-sample, and the answerable ones were written from section headings, so
-they are easier than real questions.
+they are easier than real questions. In an --answerability run every row is in-sample for the
+gate: its final model trained on every corpus document, so even the paraphrase rows are about
+documents it saw. The run also reports how many rows nearly repeat a question the build generated.
 """
 
 import argparse
@@ -26,6 +28,7 @@ from http.client import HTTPConnection
 from pathlib import Path
 
 import numpy as np
+from build_dataset import NEAR_DUPLICATE, tokens
 from fake_embedder import FakeEmbedder
 
 from citemind.config import DEFAULT_PATH, load_config
@@ -40,6 +43,8 @@ TOKEN = "eval-token"  # noqa: S105  a throwaway for a server on loopback
 FAKE_GATES = (0.15, 0.30)  # min_score, low_confidence_score: arbitrary, the fake is not nomic
 EVIDENCE_KEY = re.compile(r"^[^:]+:(.+?)(?:@\d{4}-\d{2}-\d{2})?#s(\d+)$")
 SAMPLE = {"tune": "in-sample", "paraphrase": "out-of-sample"}  # a kind-only group is "mixed"
+GATE_SAMPLE = {"tune": "in-sample", "paraphrase": "in-sample (gate)"}  # trained on the document
+GENERATED = HERE.parent / "data" / "provider" / "answerability-work" / "questions.json"
 BODY = {"labels": ["public", "verified"], "deadline_ms": 2000}
 
 
@@ -101,7 +106,7 @@ def rate(rows: list[dict], f) -> float:
     return round(sum(f(r) for r in rows) / len(rows), 3)
 
 
-def summarise(scored: list[dict]) -> dict:
+def summarise(scored: list[dict], sample: dict = SAMPLE) -> dict:
     groups: dict[str, list[dict]] = {}
     for s in scored:
         for name in (s["kind"], f"{s['kind']}/{s['source']}"):
@@ -111,7 +116,7 @@ def summarise(scored: list[dict]) -> dict:
         n = len(rows)
         ms = [r["ms"] for r in rows]
         out[name] = {
-            "sample": SAMPLE.get(name.partition("/")[2], "mixed"), "n": n,
+            "sample": sample.get(name.partition("/")[2], "mixed"), "n": n,
             "found": rate(rows, lambda r: r["found"]),
             "low_confidence": rate(rows, lambda r: r["low_confidence"]),
             "confident_found": rate(rows, lambda r: r["found"] and not r["low_confidence"]),
@@ -140,10 +145,20 @@ def negatives_line(scored: list[dict]) -> str:
     )
 
 
-def table(groups: dict) -> str:
+def overlap(rows: list[dict], generated: list[dict]) -> dict:
+    """Eval rows within NEAR_DUPLICATE token Jaccard of a question the build generated."""
+    made = [tokens(g["q"]) for g in generated]
+    asked = [t for t in (tokens(r["question"]) for r in rows) if t]
+    near = sum(any(len(t & m) / len(t | m) >= NEAR_DUPLICATE for m in made if m) for t in asked)
+    return {"eval_rows": len(rows), "near_duplicate": near, "generated": len(made)}
+
+
+def table(groups: dict, gate: bool = False) -> str:
     cols = ["n", "found", "lowconf", "confid", "r@3", "r@5", "doc@1", "p50ms", "p95ms"]
     head = f"{'group':<42}" + "".join(f"{c:>8}" for c in cols)
     lines = [head]
+    if gate:
+        lines.insert(0, "every row is in-sample for the gate (document level): it trained on all")
     # out-of-sample first: the headline is the paraphrase rows, the tune rows are in-sample
     order = sorted(groups, key=lambda n: (groups[n]["sample"] != "out-of-sample", n))
     for name in order:
@@ -161,6 +176,7 @@ def main() -> None:
     ap.add_argument("--fake", action="store_true", help="fake embedder, no Ollama")
     ap.add_argument("--serve", type=int, nargs="?", const=8443, metavar="PORT")
     ap.add_argument("--answerability", action="store_true", help="load the configured gate")
+    ap.add_argument("--generated", type=Path, default=GENERATED, help="the build's questions.json")
     ap.add_argument("--data", type=Path, default=HERE / "data" / "questions.jsonl")
     args = ap.parse_args()
     if args.answerability and (args.fake or not load_config(DEFAULT_PATH).provider.answerability):
@@ -175,13 +191,23 @@ def main() -> None:
     finally:
         server.shutdown()
         server.server_close()
-    groups = summarise(scored)
+        if server.gate:
+            server.gate.close()
+    groups = summarise(scored, GATE_SAMPLE if args.answerability else SAMPLE)
+    made = None
+    if args.answerability and args.generated.is_file():
+        made = overlap(rows, json.loads(args.generated.read_text()))
     result = {
         "date": date.today().isoformat(), "embedder": "fake" if args.fake else "nomic-embed-text",
         "min_score": p.min_score, "low_confidence_score": p.low_confidence_score,
         "min_logit": p.answerability.min_logit if p.answerability else None,
-        "note": "tune rows are in-sample; only the paraphrase rows are out-of-sample",
-        "groups": groups, "questions": scored,
+        "note": (
+            "every row is in-sample for the gate (it trained on all corpus documents); "
+            "min_score and low_confidence_score are in-sample on the tune rows"
+            if args.answerability
+            else "tune rows are in-sample; only the paraphrase rows are out-of-sample"
+        ),
+        "generated_overlap": made, "groups": groups, "questions": scored,
     }  # fmt: skip
     tag = "-fake" if args.fake else "-answerability" if args.answerability else ""
     out = HERE / "results" / f"{result['date']}{tag}.json"
@@ -193,7 +219,11 @@ def main() -> None:
     )
     gates = f"min_score={p.min_score} low_confidence_score={p.low_confidence_score}"
     gates += f" min_logit={result['min_logit']}"
-    print(table(groups), f"\n{negatives_line(scored)}\n{gates}")
+    print(table(groups, args.answerability), f"\n{negatives_line(scored)}\n{gates}")
+    if made:
+        print(f"eval rows that nearly repeat a generated question: {made}")
+    elif args.answerability:
+        print(f"no generated questions at {args.generated}: overlap not checked")
     print(f"wrote {out}")
 
 

@@ -31,7 +31,7 @@ from citemind.provider.ingest_record import (
 )
 from citemind.provider.snapshot import Snapshot, derive, embed_spans, snapshot_of
 from citemind.provider.spans import Span, split_spans
-from citemind.provider.store_disk import Disk, stamp, tombstone
+from citemind.provider.store_disk import BLOB_KEYS, ENTRY_KEYS, Disk, stamp, tombstone
 
 log = logging.getLogger("citemind.provider")
 WAIT_S = 10.0  # how long a write waits for the lock before 503 busy
@@ -39,8 +39,6 @@ EMBED_TIMEOUT_S = 30.0  # one deadline for all the embedding of one PUT
 WRITE_EMBEDS = 2  # PUTs that may embed at once: their own slots, never the ground path's
 PAGE = 100
 REASONS = ("withdrawn", "unrouted")
-ENTRY_KEYS = ("revision", "content_sha256", "labels", "effective_date", "tags", "supersedes")
-BLOB_KEYS = ("id", "text", "labels", "effective_date", "tags", "approved_by", "source")
 
 
 class DocumentStore:
@@ -204,6 +202,7 @@ class DocumentStore:
                 self._publish()
                 return repeat, "noop"
             room(self._manifest, doc_id, old, self.max_documents)
+            span_room(self.snapshot.spans, {doc_id, *old}, len(spans), self.max_total_spans)  # M10
             if dry_run:
                 snap = derive(self.snapshot, frozenset({doc_id, *old}), spans, vectors, self.model)
                 now = {

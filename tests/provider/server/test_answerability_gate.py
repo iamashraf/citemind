@@ -34,6 +34,13 @@ def test_a_question_the_scorer_rejects_is_none_below_gate(serve):
     assert len(scorer.calls) == 1
 
 
+def test_the_log_says_which_gate_refused(serve, log_lines):
+    served(serve, FakeScorer([-4.0, -4.0])).ground()  # dense passes, the scorer says no
+    served(serve, FakeScorer(), ret=FakeRetriever([hit(1, 0.1)])).ground()  # under min_score
+    refusals = [x for x in log_lines() if "reason=below_gate" in x]
+    assert [x.split()[3] for x in refusals] == ["gate=answerability", "gate=dense"]
+
+
 LOGITS = [([-1.0, 2.0], True), ([2.0, -9.0], True), ([1.99, 1.5], False), ([-9.0, -9.0], False)]
 
 
@@ -108,7 +115,8 @@ def test_capabilities_do_not_show_the_gate(serve):
 
 def test_the_log_line_keeps_its_shape(serve, log_lines):
     served(serve, FakeScorer([-9.0, -9.0])).ground()
-    assert "ground status=none reason=below_gate low=False ids=-" in log_lines()
+    line = "ground status=none reason=below_gate gate=answerability low=False ids=-"
+    assert line in log_lines()  # the reply stays below_gate; only the log names the gate
 
 
 def test_config_and_gate_go_together(serve):

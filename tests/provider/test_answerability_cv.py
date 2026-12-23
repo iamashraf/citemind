@@ -121,9 +121,11 @@ class FakeModel:
 class FakeTrainer:
     def __init__(self):
         self.fits: list[set[str]] = []
+        self.span_docs: list[set[str]] = []
 
     def fit(self, data):
         self.fits.append({p["doc"] for p in data})
+        self.span_docs.append({cv.span_doc(p["span"]) for p in data})
         return FakeModel(self.fits[-1])
 
 
@@ -140,10 +142,31 @@ def test_a_document_is_scored_only_by_a_model_that_never_trained_on_it():
     retr = [{"doc": d, "q": f"q{d}?", "top": [f"{d}#s0", "x#s0", "y#s0"]} for d in docs]
     trainer = FakeTrainer()
     oof = cv.cross_validate(data, retr, trainer, folds=2)
-    assert len(trainer.fits) == 2 and all(len(f) == 2 for f in trainer.fits)
+    assert len(trainer.fits) == 2
     assert trainer.fits[0].isdisjoint(trainer.fits[1])  # each fold trains on the other half
     assert len(oof.pairs) == 4 and all(len(s) == 3 for s in oof.retr)
     assert oof.pairs == [float(len(p["q"])) for p in data]  # every pair scored, in order
+
+
+def test_a_span_of_a_held_out_document_never_enters_a_folds_training():
+    docs = [f"d{i}" for i in range(6)]
+    fold = cv.fold_of(set(docs), 3)
+    # each question's two negatives are spans of other documents, as for off-topic questions
+    data = [
+        {"doc": d, "q": f"q{d}?", "span": f"{o}#s0", "label": 0, "kind": "oos"}
+        for d in docs for o in docs if o != d
+    ]  # fmt: skip
+    retr = [
+        {"doc": d, "q": f"q{d}?", "top": [f"{docs[(i + 1) % 6]}#s0"]} for i, d in enumerate(docs)
+    ]
+    trainer = FakeTrainer()
+    oof = cv.cross_validate(data, retr, trainer, folds=3)
+    for f in range(3):
+        held = {d for d in docs if fold[d] == f}
+        assert trainer.fits[f].isdisjoint(held) and trainer.span_docs[f].isdisjoint(held)
+    # the mix is recorded: a top span counts as held out only in its own document's fold
+    for i, d in enumerate(docs):
+        assert oof.held[i] == [fold[docs[(i + 1) % 6]] == fold[d]]
 
 
 def logit(p):

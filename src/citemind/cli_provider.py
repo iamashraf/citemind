@@ -40,8 +40,9 @@ def provider(
     cfg = load_config(config)
     p = cfg.provider
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
-    store = None
+    store = gate = None
     try:
+        gate = load_gate(p)  # first: a bad model dir fails before the corpus is embedded
         embedder = OllamaClient(cfg.rag.embedding_model, keep_alive=p.embed_keep_alive)
         threading.Thread(target=warm_up, args=(embedder,), daemon=True).start()  # beside the load
         cache_dir = p.ingest_dir if p.write_token_file else p.vector_cache_dir
@@ -61,6 +62,8 @@ def provider(
             snapshot = build_snapshot(Path(cfg.corpus.path), builder, p.limits.max_total_spans)
         if cached:
             cached.save([s.embed_text for s in snapshot.spans])  # only live spans stay
+        if gate:
+            gate.warn_if_corpus_differs(snapshot.spans)
         retriever = SnapshotRetriever(snapshot, embedder, p.name)
         reloader = auth.TlsReloader(p.tls) if p.tls else None
         write_token = auth.load_token(p.write_token_file) if p.write_token_file else None
@@ -72,11 +75,13 @@ def provider(
             store,
             write_token,
             cfg.rag.embedding_model,
-            load_gate(p),
+            gate,
         )
     except (ValueError, OSError, httpx.HTTPError) as err:
         if store:
             store.close()
+        if gate:
+            gate.close()
         typer.echo(f"Cannot start the provider: {err}", err=True)
         raise typer.Exit(1) from err
     if store:  # a write swaps the whole retriever, so one request never mixes two corpora
@@ -100,3 +105,6 @@ def provider(
         server.server_close()
         if store:
             store.close()
+    finally:
+        if gate:
+            gate.close()  # the scorer thread is a daemon: a hung scorer cannot hold the exit

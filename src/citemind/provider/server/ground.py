@@ -104,6 +104,7 @@ def _ground(
     deadline_at: float,
     clock: Callable[[], float] = time.monotonic,
     gate: Gate | None = None,
+    by: dict | None = None,
 ) -> dict:
     """deadline_at is on clock: the moment the host's time is spent, queue and body read included.
 
@@ -112,7 +113,9 @@ def _ground(
     The host treats refused as a plain decline.
 
     Raises when the retriever or the gate fails: the caller turns that into a 503, never a decline.
+    by["gate"] names which gate refused (dense or answerability), for the log only.
     """
+    by = {} if by is None else by
     if rule := rails.check(request.query):  # a refusal is an answer, never an error
         log.info("refused rule=%s", rule)  # the rule name only, never the query
         return _none(retriever, cfg, "refused")
@@ -134,6 +137,7 @@ def _ground(
         raise ValueError("retriever returned a hidden or superseded hit")  # fail closed
     kept = [h for h in hits if h.score >= cfg.min_score]
     if not kept:
+        by["gate"] = "dense"
         return _none(retriever, cfg, "below_gate")
     if gate:  # scored outside any retriever state; a scorer error propagates and becomes a 503
         try:
@@ -143,6 +147,7 @@ def _ground(
         if clock() >= deadline_at:
             return _none(retriever, cfg, "deadline")
         if not answerable:
+            by["gate"] = "answerability"
             return _none(retriever, cfg, "below_gate")
     evidence: list[dict] = []
     seen: set[str] = set()
@@ -176,11 +181,13 @@ def ground(
     gate: Gate | None = None,
 ) -> dict:
     """Answer one request and log its outcome for shadow comparison: ids, never the query."""
-    reply = _ground(retriever, request, cfg, deadline_at, clock, gate)
+    by: dict = {}
+    reply = _ground(retriever, request, cfg, deadline_at, clock, gate, by)
     log.info(
-        "ground status=%s reason=%s low=%s ids=%s",
+        "ground status=%s reason=%s gate=%s low=%s ids=%s",
         reply["status"],
         reply.get("reason", "-"),
+        by.get("gate", "-"),
         bool(reply.get("low_confidence")),
         ",".join(e["id"] for e in reply.get("evidence", [])) or "-",
     )
