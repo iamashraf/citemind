@@ -1,9 +1,11 @@
-"""A typed scope guard: five query-time rules, no model. Each fails open and names itself.
+"""A typed scope guard: six query-time rules, no model. Each fails open and names itself.
 
 other_bank            another bank is named; refuse: none, reason out_of_scope
 unknown_product       a tier or segment word beside a product noun that no served document uses
                       (Platinum card, Junior ISA, student account); refuse: none, below_gate
 own_account           the caller's own account state is asked; refuse: none, out_of_scope
+action_request        a request to act on the caller's account or money (close my account, send
+                      £50); a how-to or policy question is not one; refuse: none, out_of_scope
 qualifier_unattested  a currency, segment or channel in the query that a span and its document lack
 year                  a year, last year or next year that a span and its document lack; a past
                       request (as_of, include_superseded) also accepts the as_of year, any edition's
@@ -53,6 +55,20 @@ _DO += r"(?:show(?: me)?|tell me|read(?: out| me)?|give me|list|check)"
 _OWN = re.compile(
     rf"(?:\b{_ASK}|{_DO})\s+(?:(?:me|out|the|all)\s+){{0,2}}my (?:\w+ ){{0,2}}?{_STATE}\b"
 )
+# An action request: a verb at the start, after only please, can you or I want you to, then the
+# caller's account or an amount within a few words. Any question word makes it a policy question.
+_VERB = r"(?:transfer|send|pay|move|close|cancel|block|unblock|freeze|unfreeze|change|update|"
+_VERB += r"increase|raise|lower|reduce|stop|delete|remove|reset|set up|activate|withdraw|switch)"
+_LEAD = r"(?:please |kindly )?(?:(?:can|could|would|will) you (?:please )?|"
+_LEAD += r"i (?:want|need|would like|'d like) you to (?:please )?)?"
+_NOT_OBJ = r"(?!(?:limits?|fees?|charges?|rules?|times?|rates?|of|banking)\b)"
+_AMOUNT = r"(?:my\b|£\s?\d|\d[\d,.]*\s*(?:pounds?|quid|gbp)\b)"
+_ACTION = re.compile(rf"^\s*{_LEAD}{_VERB}\s+{_NOT_OBJ}(?:\S+\s+){{0,4}}?{_AMOUNT}")
+_POLICY = re.compile(
+    r"\b(?:how|what|why|when|where|which|who|does|do i|did|will(?! you)|can i|could i|may i|"
+    r"is (?:there|it|that|this)|are there|am i|should|if|unless|without|whether|allowed|ever|"
+    r"automatically)\b"
+)
 _HOW_TO = re.compile(r"^\s*(?:how (?:do|can|to|would)|where (?:do|can)|what (?:do|should) i)\b")
 _WORD = re.compile(r"[a-z][a-z-]*")
 # A year is not an amount: no currency sign or code, point or comma before it, no digit, comma
@@ -67,6 +83,7 @@ REASONS = {
     "other_bank": "out_of_scope",
     "unknown_product": "below_gate",
     "own_account": "out_of_scope",
+    "action_request": "out_of_scope",
     "qualifier_unattested": "below_gate",
     "year": "below_gate",
 }
@@ -197,6 +214,7 @@ class ScopeIndex:
             and not _SWITCH.search(low),
             "unknown_product": self._unknown_product(low, vocabulary),
             "own_account": _own_account(low),
+            "action_request": bool(_ACTION.search(low)) and not _POLICY.search(low),
         }
         asked = _attests(query)
         old: set[str] = set()  # a past request asks about old editions: their years attest all

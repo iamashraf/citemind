@@ -44,6 +44,14 @@ def test_a_named_bank_is_none_out_of_scope_and_the_log_names_the_rule(serve, log
     )
 
 
+def test_an_action_request_is_none_out_of_scope_and_the_log_names_the_rule(serve, log_lines):
+    srv = serve(ret=guarded([hit(1, 0.9)]))
+    _, _, body = srv.client.ground(query="Please close my account now")
+    assert body["status"] == "none" and body["reason"] == "out_of_scope"
+    assert body["evidence"] == []
+    assert any("gate=scope_action_request scope=action_request " in x for x in log_lines())
+
+
 def test_the_dense_gate_decides_before_the_scope_guard(serve, log_lines):
     srv = serve(ret=guarded([hit(1, 0.1)]))
     assert srv.client.ground(query="overdraft rate at Barclays")[2]["reason"] == "below_gate"
@@ -106,7 +114,8 @@ def test_capabilities_show_the_actions_and_count_hits_per_rule_since_start(serve
     assert before["scope"] == {"enabled": True, "actions": Scope().actions}
     assert set(before["scope_hits"]) == set(Scope().actions)
     assert all(type(n) is int and n >= 0 for n in before["scope_hits"].values())
-    for q in ("rate at Barclays", "What is my balance?", "fee in dollars", "fee in 2025"):
+    for q in ("rate at Barclays", "What is my balance?", "close my account", "fee in dollars",
+              "fee in 2025"):  # fmt: skip
         srv.client.ground(query=q)
     after = caps()["scope_hits"]
     grew = {k: after[k] - before["scope_hits"][k] for k in after}
@@ -114,6 +123,7 @@ def test_capabilities_show_the_actions_and_count_hits_per_rule_since_start(serve
         "other_bank": 1,
         "unknown_product": 0,
         "own_account": 1,
+        "action_request": 1,
         "qualifier_unattested": 1,
         "year": 1,
     }

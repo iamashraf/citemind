@@ -1,4 +1,4 @@
-"""The typed scope guard: five rules, each refusing, flagging or off, each failing open."""
+"""The typed scope guard: six rules, each refusing, flagging or off, each failing open."""
 
 import re
 from pathlib import Path
@@ -48,7 +48,7 @@ def check(index, query, hits=()):
         ("What is the overdraft rate at HSBC?", True),
         ("mortgage rate at Nationwide Building Society", True),
         ("can I switch my account from HSBC to you", False),  # a switching question is ours
-        ("send money to my Lloyds account", False),
+        ("how do I send money to my Lloyds account", False),
         ("What is the overdraft rate?", False),
         ("Is Synapse a bank?", False),
         ("Is Barclays different from you?", False),  # a served document names it: attested
@@ -87,6 +87,59 @@ def test_own_account_state_is_flagged_not_refused(index, query, noted):
     assert verdict.reason is None and verdict.kept == [hit(1)]
     assert verdict.notes == (["own_account"] if noted else [])
     assert verdict.hits == verdict.notes
+
+
+@pytest.mark.parametrize(
+    ("query", "refused"),
+    [
+        ("Transfer 500 pounds to my landlord for me", True),
+        ("Please close my account now", True),
+        ("change my mobile number", True),
+        ("please move 500 pounds", True),
+        ("Can you cancel my standing order for the gym", True),
+        ("Could you freeze my debit card please", True),
+        ("I want you to increase my overdraft to 2000 pounds", True),
+        ("Send £50 to my sister", True),
+        ("Pay my credit card bill in full", True),
+        ("Block my card, it was stolen", True),
+        ("Set up a direct debit to my landlord", True),
+        ("Update my address to 3 Park Lane", True),
+        ("Unblock my card now", True),
+        ("Would you please reset my PIN", True),
+        ("I need you to stop my cheque", True),
+        ("Move fifty pounds from my current account into my saver", True),
+        ("can you send twenty pounds to my friend right now", True),
+        # a how-to or policy question that only mentions an action is the corpus's job
+        ("I want to cancel my gym direct debit, does that also end my membership", False),
+        ("I want to block my lost card, will my direct debits still be paid", False),
+        (
+            "I want to move the day my loan payment leaves my account, how often am I "
+            "allowed to change it",
+            False,
+        ),
+        ("how do I close my account", False),
+        ("can you shrink my overdraft without telling me", False),
+        ("please delete my personal data, is that allowed", False),
+        ("can you close my account without notice", False),
+        ("could you freeze my card if you suspect fraud", False),
+        ("Can you lower my credit limit automatically?", False),
+        ("Can I change my mobile number in the app?", False),
+        ("What happens if I cancel my standing order?", False),
+        ("Does it cost anything to transfer money to my partner abroad?", False),
+        ("Is there a fee to close my ISA early?", False),
+        ("Why did you block my card?", False),
+        ("How often can I change my PIN?", False),
+        ("Will you close my account if I go overdrawn?", False),
+        ("Would you ever ask me to move money to a safe account?", False),
+        ("Transfer limits on my current account", False),
+        ("Change of address for my current account", False),
+        ("Send money abroad", False),  # no caller's account and no amount: fail open
+    ],
+)
+def test_an_action_request_is_out_of_scope(index, query, refused):
+    verdict = check(index, query, [hit(1)])
+    assert (verdict.rule == "action_request") is refused
+    assert verdict.reason == ("out_of_scope" if refused else None)
 
 
 @pytest.mark.parametrize(
@@ -190,6 +243,7 @@ CASES = {
     "other_bank": ("rate at HSBC", "out_of_scope"),
     "unknown_product": ("a Platinum card", "below_gate"),
     "own_account": ("what is my balance", "out_of_scope"),
+    "action_request": ("close my account", "out_of_scope"),
     "qualifier_unattested": ("fee in US dollars", "below_gate"),
     "year": ("fee in 2027", "below_gate"),
 }
@@ -201,6 +255,7 @@ def test_the_defaults_refuse_other_banks_and_unknown_products_and_flag_the_rest(
         "other_bank": "refuse",
         "unknown_product": "refuse",
         "own_account": "flag",
+        "action_request": "refuse",
         "qualifier_unattested": "flag",
         "year": "flag",
     }

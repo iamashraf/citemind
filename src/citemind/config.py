@@ -106,6 +106,7 @@ SCOPE_ACTIONS = {
     "other_bank": "refuse",
     "unknown_product": "refuse",
     "own_account": "flag",
+    "action_request": "refuse",
     "qualifier_unattested": "flag",
     "year": "flag",
 }

@@ -58,6 +58,7 @@ provider:
   #     other_bank: refuse            # none, reason out_of_scope
   #     unknown_product: refuse       # none, reason below_gate
   #     own_account: flag             # refuse: none, out_of_scope
+  #     action_request: refuse        # none, out_of_scope: "close my account", not "how do I"
   #     qualifier_unattested: flag    # refuse: drop the span; none left is below_gate
   #     year: flag                    # refuse: as qualifier_unattested
   # Optional answerability gate (off when absent). Paste the block `citemind answerability build` prints.
