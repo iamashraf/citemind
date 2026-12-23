@@ -16,9 +16,10 @@ class Plan:
     retire: tuple[str, ...] = ()  # current editions that this PUT supersedes and keeps (E3)
     link: tuple[str, str] | None = None  # E17: (naming record, valid_until) of a restored edition
     withdrawn: int = 0  # retain targets that were already withdrawn: no history to keep
+    relink: tuple[tuple[str, str, str], ...] = ()  # E17 rev 7: (id, superseded_by, valid_until)
 
     def retiring(self, by: str, until: str) -> dict[str, tuple[str, str]]:
-        return {each: (by, until) for each in self.retire}
+        return {each: (by, until) for each in self.retire} | {i: (b, u) for i, b, u in self.relink}
 
 
 def new_entry(rec: dict, sha: str) -> dict:
@@ -70,19 +71,42 @@ def _naming(manifest: dict[str, dict], doc_id: str) -> str | None:
     return min(lowest, default=None)
 
 
+def _held(entry: dict) -> tuple:
+    return entry["superseded_by"], entry.get("valid_until")
+
+
+def _range(manifest: dict[str, dict], name: str, doc_id: str, date: str | None) -> tuple:
+    """E17 rev 7: the links of a restored edition and the held editions its naming record names.
+
+    They are chained by (effective_date, id), nearest successor wins, the last one to the naming
+    record. The result is the same whatever order the restores arrive in.
+    """
+    naming = manifest[name]
+    dates = {
+        i: manifest[i]["effective_date"]
+        for i in naming["supersedes"]
+        if i in manifest and manifest[i].get("superseded_by") and _naming(manifest, i) == name
+    } | {doc_id: date}
+    order = sorted(dates, key=lambda i: (dates[i] or "", i))
+    ends = [(i, dates[i]) for i in order[1:]] + [(name, naming["effective_date"])]
+    links = dict(zip(order, ends, strict=True))
+    changed = [i for i in order if i != doc_id and links[i] != _held(manifest[i])]
+    return links[doc_id], tuple((i, *links[i]) for i in changed)
+
+
 def plan(manifest: dict[str, dict], doc_id: str, rec: dict) -> Plan:
     """E6 steps 5 to 7: the targets, or Rejected (422, 409)."""
     entry = manifest.get(doc_id)
     _later(entry, rec)
     targets = rec["supersedes"]
-    link = None
+    link, relink = None, ()
     if entry is None and (name := _naming(manifest, doc_id)):
         naming = manifest[name]
         if targets:
             raise invalid("supersedes")  # a restored edition names nothing: no cycle, no erasure
         if naming["state"] == "indexed" and not set(naming["labels"]) <= set(rec["labels"]):
             raise invalid("labels")  # E18 on restore
-        link = (name, naming["effective_date"])
+        link, relink = _range(manifest, name, doc_id, rec["effective_date"])
     names = named(manifest, doc_id, targets)  # absent ids a stored record already names
     retire, direct, withdrawn = [], [], 0  # direct: live editions this id already supersedes
     for each in targets:
@@ -107,8 +131,8 @@ def plan(manifest: dict[str, dict], doc_id: str, rec: dict) -> Plan:
     if any(not set(rec["labels"]) <= set(manifest[each]["labels"]) for each in (*retire, *direct)):
         raise invalid("labels")  # E18: whoever can read the old edition can read this one
     if not rec["keep_superseded"]:
-        return Plan(erase=tuple(targets), link=link)
-    return Plan(retire=tuple(retire), link=link, withdrawn=withdrawn)
+        return Plan(erase=tuple(targets), link=link, relink=relink)
+    return Plan(retire=tuple(retire), link=link, withdrawn=withdrawn, relink=relink)
 
 
 def apply(
@@ -120,6 +144,11 @@ def apply(
     for each in plan.retire:
         m[each] = m[each] | {
             "superseded_by": doc_id, "valid_until": until,
+            "superseded_index_version": version, "updated_at": now,
+        }  # fmt: skip
+    for each, by, end in plan.relink:
+        m[each] = m[each] | {
+            "superseded_by": by, "valid_until": end,
             "superseded_index_version": version, "updated_at": now,
         }  # fmt: skip
     restored = {}

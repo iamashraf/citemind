@@ -25,6 +25,12 @@ def test_capabilities_publish_the_v04_surface(serve):
     }  # fmt: skip
 
 
+def test_e74_no_queue_is_zero_and_never_full(serve):
+    load = serve().client.request("GET", "/v1/capabilities")[2]["load"]
+    assert (load["queue_depth"], load["queue_max"]) == (0, 0)
+    assert load.get("in_flight", 0) >= 0  # optional (rev 7): citemind leaves it out
+
+
 def test_capabilities_say_retain_when_ingest_is_on(ingest):  # noqa: F811
     caps = ingest().client.request("GET", "/v1/capabilities")[2]
     assert caps["supports"]["supersedes_mode"] == "retain"

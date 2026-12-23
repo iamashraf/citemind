@@ -92,8 +92,8 @@ def validate(body: object, limits: Limits) -> GroundRequest:
         raise Invalid("labels")
     deadline = _int(body, "deadline_ms")
     items = _int(body, "max_items", limits.max_items)
-    as_of = body.get("as_of")
-    if as_of is not None and not (isinstance(as_of, str) and is_iso_date(as_of)):
+    as_of = body.get("as_of")  # null is not absent (E9, rev 7)
+    if "as_of" in body and not (isinstance(as_of, str) and is_iso_date(as_of)):
         raise Invalid("as_of")
     flag = body.get("include_superseded", False)
     if not isinstance(flag, bool):

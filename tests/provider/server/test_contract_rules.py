@@ -180,6 +180,25 @@ def test_a_retriever_that_ignores_labels_fails_closed(serve):
     assert serve(ret=old).client.ground()[0] == 503
 
 
+@pytest.mark.parametrize(
+    "field",
+    ["query", "labels", "deadline_ms", "max_items", "as_of", "include_superseded", "tags"],
+)
+def test_e73_a_json_null_in_a_known_field_is_invalid_on_that_field(field):
+    ok = {"query": "q", "labels": ["public"], "deadline_ms": 5}
+    with pytest.raises(Invalid) as err:
+        validate({**ok, field: None}, Limits())
+    assert err.value.args == (field,)
+
+
+def test_e73_over_http(serve):
+    c = serve().client
+    ok = {"query": "late fee", "labels": ["public"], "deadline_ms": 1000}
+    for field in ("as_of", "include_superseded"):  # the helper drops None, so send the body raw
+        status, _, body = c.request("POST", "/v1/ground", {**ok, field: None})
+        assert (status, body["error"], body["field"]) == (422, "invalid", field)
+
+
 def test_invalid_requests():
     ok = {"query": "q", "labels": ["public"], "deadline_ms": 5}
     for bad in (
