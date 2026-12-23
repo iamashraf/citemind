@@ -67,7 +67,10 @@ def ask(client: Generator, prompt: str, temperature: float) -> list[str] | None:
             )  # fmt: skip
             found = json.loads(reply)["questions"]
             if isinstance(found, list):
-                return [q for q in found if isinstance(q, str)]
+                # llama3.1:8b often wraps each question as {"question": ...} or {"text": ...}
+                items = [next(iter(q.values()), None) if isinstance(q, dict) and len(q) == 1 else q
+                         for q in found]
+                return [q for q in items if isinstance(q, str)]
         except httpx.HTTPError, ValueError, KeyError, TypeError:
             continue
     return None

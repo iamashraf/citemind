@@ -207,3 +207,11 @@ def test_the_cli_needs_a_heavy_flag_and_reminds_about_compute(tmp_path):
     refused = run_cli("--generate", "--out", str(tmp_path / "evals" / "o"))
     assert refused.exit_code == 1 and "compute.md" in refused.output
     assert "eval data" in refused.output
+
+
+def test_ask_accepts_questions_wrapped_in_one_key_objects():
+    class Wrapped:
+        def chat(self, messages, json_mode=False, **opts):
+            return json.dumps({"questions": [{"question": "Why?"}, {"text": "How?"}, "Who?", {"a": 1, "b": 2}]})
+
+    assert questions.ask(Wrapped(), "p", 0.5) == ["Why?", "How?", "Who?"]
