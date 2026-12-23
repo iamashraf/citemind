@@ -5,12 +5,15 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from citemind.config import Provider
 from citemind.provider.server import rails
 from citemind.provider.server.contract import GroundRequest, provider_info
 from citemind.provider.spans import evidence_sha256, normalise
+
+if TYPE_CHECKING:
+    from citemind.provider.scope import ScopeIndex
 
 log = logging.getLogger("citemind.provider")
 ID_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,31}:[A-Za-z0-9._:@#/-]{1,200}$")
@@ -48,6 +51,11 @@ class Retriever(Protocol):
     @property
     def labels(self) -> frozenset[str]:
         """Every label held by any document, for capabilities."""
+        ...
+
+    @property
+    def scope(self) -> ScopeIndex | None:
+        """The typed scope guard of this corpus, or None when it is off."""
         ...
 
     def search(self, query: str, labels: frozenset[str], k: int, timeout: float) -> list[Hit]:
@@ -109,11 +117,12 @@ def _ground(
     """deadline_at is on clock: the moment the host's time is spent, queue and body read included.
 
     A none reply carries one reason: refused (an input rail stopped the query), deadline,
-    not_in_corpus, below_gate (the score gate or the answerability gate) or item_too_long.
+    not_in_corpus, below_gate (the score gate, the scope guard or the answerability gate),
+    out_of_scope (the scope guard names another bank) or item_too_long.
     The host treats refused as a plain decline.
 
     Raises when the retriever or the gate fails: the caller turns that into a 503, never a decline.
-    by["gate"] names which gate refused (dense or answerability), for the log only.
+    by["gate"] names which gate refused (dense, scope_<rule> or answerability), for the log only.
     """
     by = {} if by is None else by
     if rule := rails.check(request.query):  # a refusal is an answer, never an error
@@ -139,6 +148,14 @@ def _ground(
     if not kept:
         by["gate"] = "dense"
         return _none(retriever, cfg, "below_gate")
+    notes: list[str] = []
+    if retriever.scope:  # the typed guard: no model, set lookups and regex scans
+        verdict = retriever.scope.check(request.query, kept)
+        if verdict.reason:
+            by["gate"] = f"scope_{verdict.rule}"
+            return _none(retriever, cfg, verdict.reason)
+        kept, notes = verdict.kept, verdict.notes
+        hits = [h for h in hits if h not in verdict.dropped]
     if gate:  # scored outside any retriever state; a scorer error propagates and becomes a 503
         try:
             answerable = gate.passes(request.query, hits[:GATE_SPANS], deadline_at - clock())
@@ -151,7 +168,6 @@ def _ground(
             return _none(retriever, cfg, "below_gate")
     evidence: list[dict] = []
     seen: set[str] = set()
-    notes: list[str] = []
     for hit in kept[: request.max_items]:
         if not ID_PATTERN.match(hit.id) or not hit.id.startswith(f"{cfg.name}:"):
             raise ValueError("retriever returned a bad evidence id")

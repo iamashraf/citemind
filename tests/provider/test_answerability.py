@@ -55,7 +55,7 @@ def test_scoring_after_the_deadline_is_none_even_if_the_scorer_finished():
             return True
 
     request = GroundRequest("late fee", frozenset({"public", "verified"}), 1000, 5)
-    ret = type("R", (), {"index_version": "v", "search": lambda *a: [hit(1, 0.9)]})()
+    ret = type("R", (), {"index_version": "v", "scope": None, "search": lambda *a: [hit(1, 0.9)]})()
     cfg = replace(REPO_CONFIG.provider, name="citemind")
     reply = ground_mod.ground(ret, request, cfg, 1.0, clock=lambda: now[0], gate=Late())
     assert reply["status"] == "none" and reply["reason"] == "deadline"

@@ -41,6 +41,7 @@ class FakeRetriever:
         self.entered = threading.Semaphore(0)
         self.error: Exception | None = None
         self.leaky = False  # ignore labels, as a buggy retriever would
+        self.scope = None  # a ScopeIndex, when a test wants the typed guard
 
     def search(self, query, labels, k, timeout=None):
         self.calls.append((query, labels, k))

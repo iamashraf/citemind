@@ -64,7 +64,7 @@ def provider(
             cached.save([s.embed_text for s in snapshot.spans])  # only live spans stay
         if gate:
             gate.warn_if_corpus_differs(snapshot.spans)
-        retriever = SnapshotRetriever(snapshot, embedder, p.name)
+        retriever = SnapshotRetriever(snapshot, embedder, p.name, p.scope)
         reloader = auth.TlsReloader(p.tls) if p.tls else None
         write_token = auth.load_token(p.write_token_file) if p.write_token_file else None
         server = http.make_server(
@@ -87,7 +87,7 @@ def provider(
     if store:  # a write swaps the whole retriever, so one request never mixes two corpora
 
         def swap(snap):
-            server.retriever = SnapshotRetriever(snap, embedder, p.name)
+            server.retriever = SnapshotRetriever(snap, embedder, p.name, p.scope)
             if cached:
                 cached.save()  # the committed write's vectors
 

@@ -98,6 +98,17 @@ class Answerability:
 
 
 @dataclass
+class Scope:
+    """The typed scope guard (provider/scope.py): off by default, one switch per rule."""
+
+    enabled: bool = False
+    banks: bool = True
+    own_account: bool = True
+    catalogue: bool = True
+    qualifiers: bool = True
+
+
+@dataclass
 class Provider:
     name: str  # also the evidence id namespace
     host: str
@@ -116,6 +127,7 @@ class Provider:
     embed_keep_alive: str = "30m"  # with units: Ollama reads a bare number as seconds
     vector_cache_dir: str | None = None  # read-only mode only: the ingest store keeps its own cache
     answerability: Answerability | None = None  # unset: no second gate
+    scope: Scope = field(default_factory=Scope)
 
     def check_model(self, embedding_model: str | None) -> None:
         # shortcut: None skips the check for library callers; the CLI always passes the model
@@ -156,9 +168,11 @@ def _provider(raw: dict) -> Provider:
     tls = raw.pop("tls", None)
     limits = raw.pop("limits", None) or {}
     gate = raw.pop("answerability", None)
+    scope = raw.pop("scope", None) or {}
     return Provider(
         **raw,
         tls=Tls(**tls) if tls else None,
         limits=Limits(**limits),
         answerability=Answerability(**gate) if gate else None,
+        scope=Scope(**scope),
     )
