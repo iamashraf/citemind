@@ -142,7 +142,7 @@ def test_no_query_or_evidence_text_in_logs(serve, log_lines):
     c.ground(query=f"what is {CANARY}")  # found
     c.ground(query=CANARY * 40)  # too long: 422
     c.request("POST", "/v1/ground", raw=f'{{"query": "{CANARY}"')  # malformed JSON: 400
-    c.ground(query=CANARY, as_of="2026-01-01")  # unsupported: 422
+    c.ground(query=CANARY, as_of="not-a-date")  # 422
     ret.error = ValueError(CANARY)
     c.ground(query=f"{CANARY} again")  # retriever fails: 503
     logged(log_lines, "503")

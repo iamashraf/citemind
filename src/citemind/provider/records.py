@@ -13,6 +13,7 @@ class DocumentRecord:
     superseded_by: str | None = None
     tags: tuple[str, ...] = ()
     revision: int = 1
+    valid_until: str | None = None  # exclusive end of a retained edition (contract v0.4)
 
     @property
     def content_sha256(self) -> str:

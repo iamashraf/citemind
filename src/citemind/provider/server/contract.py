@@ -12,8 +12,9 @@ from citemind.provider.ingest_record import (
     max_body_bytes,
     max_spans,
 )
+from citemind.provider.spans import is_iso_date
 
-CONTRACT = "0.3"
+CONTRACT = "0.4"
 RETRY_MS = 1000
 RETRY_AFTER = {"Retry-After": str(RETRY_MS // 1000)}  # on every 429 and 503
 MAX_LABEL_CHARS = 64
@@ -43,6 +44,12 @@ class GroundRequest:
     labels: frozenset[str]
     deadline_ms: int  # clamped to limits.max_deadline_ms
     max_items: int  # clamped to limits.max_items
+    as_of: str | None = None  # UTC date: the editions in force that day (E9)
+    include_superseded: bool = False  # current and superseded editions (E11)
+
+    @property
+    def past(self) -> bool:
+        return bool(self.as_of or self.include_superseded)
 
 
 def error_body(code: str, field: str | None = None, request_id: str | None = None) -> dict:
@@ -85,14 +92,13 @@ def validate(body: object, limits: Limits) -> GroundRequest:
         raise Invalid("labels")
     deadline = _int(body, "deadline_ms")
     items = _int(body, "max_items", limits.max_items)
-    # narrowing fields: ignoring them would widen the result, so refuse (B1)
-    if body.get("as_of") is not None:
-        raise Unsupported("as_of")
+    as_of = body.get("as_of")
+    if as_of is not None and not (isinstance(as_of, str) and is_iso_date(as_of)):
+        raise Invalid("as_of")
     flag = body.get("include_superseded", False)
     if not isinstance(flag, bool):
         raise Invalid("include_superseded")
-    if flag:
-        raise Unsupported("include_superseded")
+    # tags narrow the result: ignoring them would widen it, so refuse (B1)
     tags = body.get("tags", [])
     if not isinstance(tags, list):
         raise Invalid("tags")
@@ -103,6 +109,8 @@ def validate(body: object, limits: Limits) -> GroundRequest:
         frozenset(labels),
         min(deadline, limits.max_deadline_ms),
         min(items, limits.max_items),  # clamped, never rejected (S2)
+        as_of,
+        flag,
     )
 
 
@@ -129,11 +137,19 @@ def capabilities(
             "max_body_bytes": lim.max_body_bytes,
             "max_concurrency": lim.max_concurrency,
         },
-        "supports": {"draft": False, "as_of": False, "include_superseded": False, "tags": False},
+        "supports": {"draft": False, "as_of": True, "include_superseded": True, "tags": False},
         "p95_ms": None,
+        # no admission queue: a full provider answers 429 busy at once, so nothing waits or is shed
+        "load": {
+            "queue_depth": 0,
+            "queue_max": 0,
+            "p50_ms": None,
+            "p95_ms": None,
+            "shed_total": 0,
+        },  # fmt: skip
     }
     if ingest:  # synchronous: embedding one document is fast, so a PUT answers 200
-        caps["supports"] |= {"ingest": True, "ingest_async": False}
+        caps["supports"] |= {"ingest": True, "ingest_async": False, "supersedes_mode": "retain"}
         caps["limits"] |= {
             "max_document_bytes": lim.max_document_bytes,
             "max_documents": lim.max_documents,

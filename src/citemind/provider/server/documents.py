@@ -34,7 +34,10 @@ class Exchange(Protocol):
 def audit(ex: Exchange, op: str, doc_id: str, **seen: object) -> None:
     """One line per write: ids, counts and hashes only. Never text, title or label values."""
     old, new = str(seen.pop("old", "")), str(seen.pop("new", ""))
-    fields = {"revision": "-", "sha": "-", "bytes": 0, "labels": 0, "supersedes": 0, "result": "-"}
+    fields = {
+        "revision": "-", "sha": "-", "bytes": 0, "labels": 0, "supersedes": 0, "keep": 0,
+        "result": "-",
+    }  # fmt: skip
     fields |= seen
     shown = doc_id if SAFE_ID.fullmatch(doc_id) else "-"
     log.info(
@@ -77,6 +80,7 @@ def _write(
             rev = body.get("revision", 1)
             seen["revision"] = rev if type(rev) is int and rev >= 1 else "-"
             seen["labels"] = len(body["labels"]) if isinstance(body.get("labels"), list) else 0
+            seen["keep"] = int(body.get("keep_superseded") is True)
             seen["supersedes"] = (
                 len(body["supersedes"]) if isinstance(body.get("supersedes"), list) else 0
             )

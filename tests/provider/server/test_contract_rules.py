@@ -22,7 +22,7 @@ def test_b1_unknown_field_is_ignored(serve):
 
 @pytest.mark.parametrize(
     ("field", "value"),
-    [("as_of", "2026-01-01"), ("include_superseded", True), ("tags", ["cards"])],
+    [("tags", ["cards"])],
 )
 def test_b1_narrowing_field_is_unsupported(serve, field, value):
     status, _, body = serve().client.ground(**{field: value})
@@ -110,7 +110,7 @@ def test_s3_capabilities_and_reply_carry_index_version(serve):
     _, _, caps = srv.client.request("GET", "/v1/capabilities")
     assert caps["index_version"] == "v1" and "supports" in caps
     assert caps["supports"] == {
-        "draft": False, "as_of": False, "include_superseded": False, "tags": False
+        "draft": False, "as_of": True, "include_superseded": True, "tags": False
     }  # fmt: skip
     assert caps["limits"]["max_concurrency"] == Limits().max_concurrency
     assert caps["labels"] == ["public", "verified"] and "ingest" not in caps["supports"]

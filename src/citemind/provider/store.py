@@ -7,7 +7,7 @@ assignment, so a reader sees one revision of a document, never two.
 
 import logging
 import threading
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -29,6 +29,8 @@ from citemind.provider.ingest_record import (
     tomb_room,
     valid_id,
 )
+from citemind.provider.retain import apply, new_entry, verdict
+from citemind.provider.retain import plan as retain_plan
 from citemind.provider.snapshot import (
     NO_VECTORS,
     Snapshot,
@@ -39,7 +41,7 @@ from citemind.provider.snapshot import (
     snapshot_of,
 )
 from citemind.provider.spans import Span, split_spans
-from citemind.provider.store_disk import BLOB_KEYS, ENTRY_KEYS, Disk, indexed, stamp, tombstone
+from citemind.provider.store_disk import BLOB_KEYS, Disk, indexed, stamp, tombstone
 
 log = logging.getLogger("citemind.provider")
 WAIT_S = 10.0  # how long a write waits for the lock before 503 busy
@@ -120,7 +122,8 @@ class DocumentStore:
     @staticmethod
     def _state(doc_id: str, entry: dict, version: str) -> dict:
         shown = {k: v for k, v in entry.items() if k != "blob"}
-        return {"id": doc_id, **shown, "index_version": version}
+        links = {"superseded_by": None, "valid_until": None} if entry["state"] == "indexed" else {}
+        return {"id": doc_id, **links, **shown, "index_version": version}
 
     def get(self, doc_id: str) -> dict | None:
         manifest, snap = self._view  # read once: a write swaps both together
@@ -157,15 +160,7 @@ class DocumentStore:
         """The state to return for an exact repeat, None to apply, or Rejected (409)."""
         manifest, snap = self._view
         entry = manifest.get(doc_id)
-        if entry and entry["state"] == "withdrawn":
-            raise Rejected(409, "withdrawn")  # a tombstone is final, whatever the revision
-        if entry and rec["revision"] < entry["revision"]:
-            raise Rejected(409, "stale_revision")
-        if entry and rec["revision"] == entry["revision"]:
-            if entry["record_sha256"] != sha:
-                raise Rejected(409, "revision_conflict")
-            return self._state(doc_id, entry, snap.index_version)
-        return None
+        return self._state(doc_id, entry, snap.index_version) if verdict(entry, rec, sha) else None
 
     def _embed(self, doc_id: str, spans: list[Span]) -> Vectors:
         if not self._embeds.acquire(blocking=False):
@@ -180,26 +175,26 @@ class DocumentStore:
     def put(self, doc_id: str, body: object, dry_run: bool = False) -> tuple[dict, str]:
         """Apply one edition: (state, "applied" | "noop" | "valid"), or raise Rejected.
 
-        supersedes withdraws the named ids in the same commit. A dry run is a real scratch build
-        (same embed slot, deadline, span cap, errors) that stores and swaps nothing.
+        supersedes withdraws the named ids in the same commit, or with keep_superseded keeps them
+        as superseded editions (retain.py). A dry run is a real scratch build (same embed slot,
+        deadline, span cap, errors) that stores and swaps nothing.
         """
         rec = parse_put(doc_id, body, self.allowed, self.max_bytes, self._manifest)
         sha = record_sha256(rec)
-        repeat = self._current(doc_id, rec, sha)  # no lock, no embed: a repeat is cheap
-        spans = split_spans(to_record(rec))
-        added = len(embed_texts(spans))
-        if len(spans) > self.max_spans or added > VECTORS_PER_SPAN * self.max_spans:
-            raise Rejected(413, "too_many_spans", "text")  # before any embedding
-        old = rec["supersedes"]
-        room_for(self.snapshot, {doc_id, *old}, len(spans), added, self.caps)
-        entry = {k: rec[k] for k in ENTRY_KEYS} | {"record_sha256": sha}
-        if repeat and dry_run:
-            return repeat, "valid"
-        if repeat:
+        if repeat := self._current(doc_id, rec, sha):  # no lock, no embed: a repeat is cheap
+            if dry_run:
+                return repeat, "valid"
             if self._published is not self.snapshot:  # an earlier on_change failed: retry it
                 with self._writer():
                     self._publish()
             return repeat, "noop"
+        plan = retain_plan(self._manifest, doc_id, rec)  # refuse before any embedding
+        link = plan.link
+        spans = split_spans(to_record(rec, *(plan.link or (None, None))))
+        added = len(embed_texts(spans))
+        if len(spans) > self.max_spans or added > VECTORS_PER_SPAN * self.max_spans:
+            raise Rejected(413, "too_many_spans", "text")  # before any embedding
+        room_for(self.snapshot, {doc_id, *plan.erase}, len(spans), added, self.caps)
         vectors = self._embed(doc_id, spans)
         with self._writer():
             if repeat := self._current(doc_id, rec, sha):
@@ -207,24 +202,26 @@ class DocumentStore:
                     return repeat, "valid"
                 self._publish()
                 return repeat, "noop"
-            room(self._manifest, doc_id, old, self.max_documents)
-            room_for(self.snapshot, {doc_id, *old}, len(spans), added, self.caps)  # M10
+            if (plan := retain_plan(self._manifest, doc_id, rec)).link != link:
+                raise Rejected(503, "busy")  # a naming record changed while this PUT embedded
+            room(self._manifest, doc_id, list(plan.erase), self.max_documents)
+            room_for(self.snapshot, {doc_id, *plan.erase}, len(spans), added, self.caps)  # M10
+            until = rec["effective_date"]
+            drop = frozenset({doc_id, *plan.erase})
+            entry = new_entry(rec, sha)
             if dry_run:
-                snap = derive(self.snapshot, frozenset({doc_id, *old}), spans, vectors, self.model)
+                retire = plan.retiring(doc_id, until)
+                snap = derive(self.snapshot, drop, spans, vectors, self.model, retire)
                 now = entry | indexed(snap.index_version)
                 return self._state(doc_id, now, snap.index_version), "valid"
 
             def edit(m: dict, version: str) -> None:
-                now = stamp()
-                for each in old:
-                    m[each] = tombstone(m.get(each), now, version)
-                m[doc_id] = entry | {
-                    "state": "indexed", "updated_at": now, "applied_index_version": version,
-                    "blob": f"{sha}.json",
-                }  # fmt: skip
+                apply(m, doc_id, entry | {"blob": f"{sha}.json"}, plan, until, stamp(), version)
 
             blob = (f"{sha}.json", {k: rec[k] for k in BLOB_KEYS})
-            self._commit(edit, {doc_id, *old}, spans, vectors, blob)
+            self._commit(edit, drop, spans, vectors, blob, plan.retiring(doc_id, until))
+            if plan.withdrawn:
+                log.info("retain_target_withdrawn id=%s count=%d", doc_id, plan.withdrawn)
             return self._now(doc_id), "applied"
 
     def withdraw(self, doc_id: str, reason: str = "withdrawn") -> tuple[dict, str]:
@@ -271,13 +268,14 @@ class DocumentStore:
     def _commit(
         self,
         edit: Callable[[dict, str], None],
-        drop: set[str],
+        drop: set[str] | frozenset[str],
         spans: Sequence[Span] = (),
         vectors: Vectors = NO_VECTORS,
         blob: tuple[str, dict] | None = None,
+        retire: Mapping[str, tuple[str, str]] | None = None,
     ) -> None:
         """Called under the writer lock. Build beside, store, commit once, swap once."""
-        snap = derive(self.snapshot, frozenset(drop), list(spans), vectors, self.model)
+        snap = derive(self.snapshot, frozenset(drop), list(spans), vectors, self.model, retire)
         manifest = dict(self._manifest)
         edit(manifest, snap.index_version)
         try:
