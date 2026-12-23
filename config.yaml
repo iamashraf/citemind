@@ -73,6 +73,8 @@ provider:
   # Purge (POST /v1/documents/{id}/purge) is off unless purge_token_file is set. It needs ingest, a
   # third token unlike the other two, and the same client identity as ingest (write_allowed_san).
   # purge_token_file: data/provider/purge-token
+  # A purged corpus id reads text: hidden (202) until its .md is deleted from corpus.path. An
+  # ingest_dir wiped without its purges.json is seeded again from the corpus, text included.
   # ingest_dir: data/provider/store   # seeded once from corpus.path
   # Unset allows any label, so a writer could mint a label the host maps to a tier. Keep it set.
   ingest_labels: [public, verified]

@@ -255,6 +255,99 @@ def test_a_purged_middle_edition_keeps_the_chain_dates_and_links(chain, embedder
     assert (v1["superseded_by"], v1["valid_until"]) == ("runbook-v2", "2026-02-01")
 
 
+def fail_manifest(step):
+    if step == "manifest":
+        raise OSError("disk full")
+
+
+def test_a_failed_commit_blocks_puts_and_the_retry_checks_again(
+    chain, make_store, cached, put_body
+):
+    store = chain()
+    store.checkpoint = fail_manifest
+    assert rejected(lambda: do(store, "runbook-v1")) == (503, "unavailable", None)
+    assert not purge_ledger.load(store.disk.root)["runbook-v1"]["done"]  # pending, never committed
+    assert "purged" not in store.get("runbook-v1")
+    assert rejected(lambda: store.put("runbook-v1", put_body(V1))) == (409, "purged", None)
+    store.checkpoint = lambda step: None
+    bad = "f" * 64
+    assert (
+        rejected(lambda: do(store, "runbook-v1", expected_record_sha256=bad))[1] == "sha_mismatch"
+    )
+    assert "runbook-v1" not in purge_ledger.load(store.disk.root)  # dropped: checked again
+    store.checkpoint = fail_manifest
+    rejected(lambda: do(store, "runbook-v1"))
+    store.checkpoint = lambda step: None
+    reply, _, result = do(store, "runbook-v1")
+    assert result == "applied" and store.get("runbook-v1")["purged"]
+    store.close()
+    assert make_store(emb=cached()).get("runbook-v1")["purge_id"] == reply["purge_id"]
+
+
+def pending_for(store, doc_id: str) -> None:
+    """A pending record for doc_id, as a failed purge would leave it while a PUT raced it."""
+    store.checkpoint = fail_manifest
+    rejected(lambda: do(store, "ghost-0", rid="pr-ghost-0000"))
+    store.checkpoint = lambda step: None
+    purges = purge_ledger.load(store.disk.root)
+    rec = purges.pop("ghost-0") | {"id": doc_id}
+    purge_ledger.save(store.disk.root, purges | {doc_id: rec})
+
+
+def test_a_pending_purge_never_purges_an_edition_that_became_current(make_store, put_body):
+    store = make_store()
+    store.put("notes", put_body(V2))
+    pending_for(store, "notes")
+    assert store.put("notes", put_body(V3, revision=2))[1] == "applied"  # current: not blocked
+    assert rejected(lambda: do(store, "notes", rid="pr-notes-0001")) == (
+        409,
+        "current_edition",
+        None,
+    )
+    assert purge_ledger.load(store.disk.root) == {}
+    pending_for(store, "notes")
+    store.close()
+    store = make_store()  # replay drops it, never applies it
+    assert store.get("notes")["state"] == "indexed" and "purged" not in store.get("notes")
+    assert purge_ledger.load(store.disk.root) == {}
+
+
+def test_a_dry_run_counts_only_its_own_cache_rows_and_zero_once_purged(chain, embedder):
+    store = chain()
+    store.embedder.embed(["an orphan text no span holds"])
+    reply = do(store, "runbook-v1", dry_run=True)[0]
+    assert reply["caches"][0]["count"] == len(keys_of(store, "runbook-v1"))
+    do(store, "runbook-v1")
+    again = do(store, "runbook-v1", dry_run=True)[0]
+    assert again["editions"] == [] and again["state"] == "withdrawn"
+    assert {a["count"] for a in again["artifacts"]} == {0} and again["caches"][0]["count"] == 0
+
+
+def test_replay_over_the_tombstone_cap_warns_and_keeps_every_tombstone(make_store, caplog):
+    store = make_store(max_documents=2)
+    for n in range(11):
+        do(store, f"gone-{n}", rid=f"pr-gone-{n:04}")
+    store.close()
+    store = make_store(max_documents=1)  # cap 10
+    assert all(store.get(f"gone-{n}")["purged"] for n in range(11))
+    assert any("over the cap" in r.getMessage() for r in caplog.records)
+
+
+def test_a_seeded_id_reads_text_hidden_until_its_source_is_deleted(make_store, write_docs, doc):
+    old = doc("Runbook", "Old restart steps.", extra="superseded_by: ops/new\n")
+    root = write_docs({"corpus/ops/old.md": old, "corpus/ops/new.md": doc("Runbook", "New.")})
+    store = make_store(seed=root / "corpus")
+    assert "record_sha256" not in store.get("ops/old")  # a seeded tombstone never had one
+    reply, seen, _ = do(store, "ops/old", expected_record_sha256="a" * 64)
+    assert (
+        seen["sha_unchecked"] is True
+        and purge_ledger.load(store.disk.root)["ops/old"]["sha_unchecked"]
+    )
+    assert reply["stores"]["text"] == "hidden"
+    (root / "corpus/ops/old.md").unlink()
+    assert purge.gone(store, "ops/old")["stores"]["text"] == "erased"
+
+
 # A real kill: os._exit at one step of the purge, in another process. No except or finally runs.
 CHILD = """
 import json, os, re, sys, zlib

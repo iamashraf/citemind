@@ -114,18 +114,20 @@ def _purge(
     op = "purge_dry_run" if req["dry_run"] else "purge"
     audit(ex, op, doc_id, result=result, new=reply.get("index_version", ""),
           purge_id=reply.get("purge_id", "-"), **counts, **seen)  # fmt: skip
-    return 200, reply
+    stores = reply.get("stores", {})
+    return (202 if set(stores.values()) - {"erased"} else 200), reply  # 202: a store still moves
 
 
 def serve(
     ex: Exchange, store: DocumentStore, path: str, query: str, purging_on: bool = False
 ) -> int:
-    doc_id = unquote(path.removeprefix(PREFIX + "/")) if path != PREFIX else None
+    # the suffix of the raw path: x%2Fpurge is the id x/purge, never a purge of x
+    purging = ex.command == "POST" and path.startswith(PREFIX + "/") and path.endswith("/purge")
+    purging = purging and path != PREFIX + "/purge"
+    raw = path.removesuffix("/purge") if purging else path  # POST only: GET ops/purge still reads
+    doc_id = unquote(raw.removeprefix(PREFIX + "/")) if raw != PREFIX else None
     if doc_id == "":
         return ex._fail(404, "not_found")
-    purging = ex.command == "POST" and doc_id is not None and doc_id.endswith("/purge")
-    if purging:  # POST only: a corpus id such as ops/purge is still read with GET
-        doc_id = str(doc_id).removesuffix("/purge")
     allowed = ("GET",) if doc_id is None else ("GET", "PUT", "DELETE")
     length = str(ex.headers.get("Content-Length", ""))
     seen: dict = {"bytes": int(length) if length.isascii() and length.isdigit() else 0}

@@ -100,7 +100,7 @@ class DocumentStore:
             except ValueError:  # no corpus dir: nothing was stored
                 self.disk.close()
                 raise
-        manifest = purge.replay(self.disk, manifest)  # a purge stays done, also after a restore
+        manifest = purge.replay(self, manifest)  # a purge stays done, also after a restore
         try:
             live = ((i, e) for i, e in sorted(manifest.items()) if e["state"] == "indexed")
             records = [self.disk.record(i, e) for i, e in live]
@@ -181,6 +181,7 @@ class DocumentStore:
         as superseded editions (retain.py). A dry run is a real scratch build (same embed slot,
         deadline, span cap, errors) that stores and swaps nothing.
         """
+        purge.blocked(self, doc_id)  # a pending purge too, before any check of the body
         rec = parse_put(doc_id, body, self.allowed, self.max_bytes, self._manifest)
         sha = record_sha256(rec)
         if repeat := self._current(doc_id, rec, sha):  # no lock, no embed: a repeat is cheap

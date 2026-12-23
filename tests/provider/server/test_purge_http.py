@@ -170,3 +170,33 @@ def test_start_refuses_a_shared_purge_token_or_purge_without_ingest(cfg, retriev
     with pytest.raises(ValueError, match="needs ingest"):
         provider_http.make_server(cfg, retriever, TOKEN, purge_token=PURGE)
     assert purge_ledger.MAX_BODY > 0
+
+
+def test_an_encoded_slash_never_purges(ingest):
+    server = ingest()
+    for token in (PURGE, WRITE):
+        status = server.client.request("POST", PATH + "%2Fpurge", body(server), token=token)[0]
+        assert status in (403, 405)
+    assert server.client.request("GET", PATH, token=WRITE)[0] == 200
+
+
+def test_a_seeded_id_answers_202_and_logs_sha_unchecked(serve, cfg, embedder, tmp_path, log_lines):
+    corpus = tmp_path / "corpus" / "ops"
+    corpus.mkdir(parents=True)
+    head = "---\naudience: public\neffective_date: 2026-01-01\n"
+    (corpus / "old.md").write_text(head + "superseded_by: ops/new\n---\n# Runbook\n\nOld.\n")
+    (corpus / "new.md").write_text(head + "---\n# Runbook\n\nNew.\n")
+    store = DocumentStore(tmp_path / "ing", embedder, seed=tmp_path / "corpus")
+    retriever = SnapshotRetriever(store.start(), embedder, cfg.name)
+    try:
+        server = serve(
+            {"min_score": 0.05}, retriever, store=store, write_token=WRITE, purge_token=PURGE
+        )
+        server.sha = "b" * 64
+        status, _, reply = server.client.request(
+            "POST", "/v1/documents/ops/old/purge", body(server), token=PURGE
+        )
+        assert status == 202 and reply["stores"]["text"] == "hidden"
+        assert any("sha_unchecked=True" in line for line in log_lines() if "op=purge" in line)
+    finally:
+        store.close()

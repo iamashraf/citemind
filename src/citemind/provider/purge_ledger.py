@@ -74,17 +74,19 @@ def save(root: Path, purges: dict[str, dict]) -> None:
     _fsync_dir(root)
 
 
-def stores(rec: dict) -> dict[str, str]:
-    """No backups are made, so backups are erased from the start."""
-    return {s: "hidden" if s in MOVING and not rec["done"] else "erased" for s in STORES}
+def stores(rec: dict, source: bool = False) -> dict[str, str]:
+    """No backups are made, so backups are erased from the start. source: the corpus .md of a
+    seeded id is still on disk, so its text is hidden until the operator deletes it."""
+    out = {s: "hidden" if s in MOVING and not rec["done"] else "erased" for s in STORES}
+    return out | ({"text": "hidden"} if source else {})
 
 
-def receipt(rec: dict) -> dict:
+def receipt(rec: dict, source: bool = False) -> dict:
     keys = ("purge_id", "id", "purge_request_id", "purged_at", "index_version")
-    return {k: rec[k] for k in keys} | {"backups_expire_on": None, "stores": stores(rec)}
+    return {k: rec[k] for k in keys} | {"backups_expire_on": None, "stores": stores(rec, source)}
 
 
-def gone(rec: dict) -> dict:
+def gone(rec: dict, source: bool = False) -> dict:
     """The 410 body of GET /v1/documents/{id}."""
     keys = ("id", "purge_id", "purged_at", "index_version")
-    return {"error": "purged"} | {k: rec[k] for k in keys} | {"stores": stores(rec)}
+    return {"error": "purged"} | {k: rec[k] for k in keys} | {"stores": stores(rec, source)}

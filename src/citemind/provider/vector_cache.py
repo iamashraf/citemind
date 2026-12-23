@@ -69,11 +69,10 @@ class CachedEmbedder:
         self._rows |= rows
         self._dirty = True
 
-    def stale(self, live: Iterable[str]) -> int:
-        """Rows that save(live) would drop."""
-        keep = {self.key(t) for t in live}
+    def held(self, keys: set[str]) -> int:
+        """How many of these keys have a row."""
         with self._lock:
-            return len(self._rows.keys() - keep)
+            return len(keys & self._rows.keys())
 
     def save(self, live: Iterable[str] | None = None) -> bool:
         """Write the cache atomically. live: the texts still in use, others are dropped.
