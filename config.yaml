@@ -37,7 +37,7 @@ provider:
   token_file: data/provider/token
   allowed_san:
     - spiffe://synapse.internal/knowledge
-  # from `citemind calibrate` on the Synapse seed, tune set only (2026-12-23), with sub-span scoring.
+  # from `citemind calibrate` on the Synapse seed, tune set only (2026-12-22), with sub-span scoring.
   # Re-run after any corpus change or any change to what is embedded. Before: .6504 / .7562.
   min_score: 0.6835
   low_confidence_score: 0.7850
