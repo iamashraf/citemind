@@ -123,8 +123,9 @@ ESCALATIONS = [  # (fields, status): a field that would widen the read is refuse
     ({"labels": ["public", "verified "]}, 200),  # an unknown label matches nothing
     ({"labels": ["public"], "audience": "staff"}, 200),  # unknown field: ignored
     ({"labels": "verified"}, 422),
-    ({"labels": ["public"], "include_superseded": True}, 422),
-    ({"labels": ["public"], "as_of": "1999-01-01"}, 422),
+    ({"labels": ["public"], "include_superseded": True}, 200),  # labels still decide
+    ({"labels": ["public"], "as_of": "2026-06-01"}, 200),
+    ({"labels": ["public"], "as_of": "yesterday"}, 422),
     ({"labels": ["../verified"]}, 200),
 ]
 

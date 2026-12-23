@@ -4,7 +4,7 @@ import hashlib
 import logging
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -12,7 +12,7 @@ import numpy as np
 from citemind.llm import Embedder
 from citemind.provider.adapter_synapse import parse_document
 from citemind.provider.records import DocumentRecord
-from citemind.provider.spans import Span, is_iso_date, split_spans
+from citemind.provider.spans import Span, in_view, is_iso_date, split_spans
 
 log = logging.getLogger("citemind.provider")
 BATCH = 32
@@ -25,13 +25,23 @@ class Snapshot:
     index_version: str
     skipped: tuple[tuple[str, str], ...] = ()  # (document id, reason): never indexed, never served
 
-    def search(self, query_vector, labels: frozenset[str], k: int) -> list[tuple[Span, float]]:
+    def search(
+        self,
+        query_vector,
+        labels: frozenset[str],
+        k: int,
+        include_superseded: bool = False,
+        as_of: str | None = None,
+    ) -> list[tuple[Span, float]]:
         """Top k visible spans. Visibility is decided before ranking: a span with no labels is
-        invisible, one with a label the caller lacks is invisible, a superseded one never ranks."""
+        invisible, one with a label the caller lacks is invisible, and an edition outside the
+        request's view (E9 to E11) never ranks: by default that is every superseded one."""
         visible = [
             i
             for i, s in enumerate(self.spans)
-            if s.labels and s.labels <= labels and not s.superseded_by
+            if s.labels
+            and s.labels <= labels
+            and in_view(s.effective_date, s.superseded_by, s.valid_until, include_superseded, as_of)
         ]
         if not visible or k <= 0:
             return []
@@ -56,6 +66,7 @@ def _version(spans: list[Span], model: str) -> str:
             ",".join(sorted(s.labels)),
             s.effective_date,
             s.superseded_by or "",
+            s.valid_until or "",
         )
         digest.update("\0".join(fields).encode() + b"\0\0")
     return digest.hexdigest()
@@ -143,11 +154,22 @@ def build_snapshot(
 
 
 def derive(
-    old: Snapshot, drop: frozenset[str], spans: list[Span], vectors: np.ndarray, model: str
+    old: Snapshot,
+    drop: frozenset[str],
+    spans: list[Span],
+    vectors: np.ndarray,
+    model: str,
+    retire: Mapping[str, tuple[str, str]] | None = None,
 ) -> Snapshot:
-    """The next snapshot: old without the documents in drop, plus these spans. Built beside the
-    old one, which stays valid for every reader that holds it."""
-    rows = [(s, old.vectors[i]) for i, s in enumerate(old.spans) if s.doc_id not in drop]
+    """The next snapshot: old without the documents in drop, plus these spans. retire maps a
+    document to its (superseded_by, valid_until): its spans stay, with their vectors. Built
+    beside the old one, which stays valid for every reader that holds it."""
+    retire = retire or {}
+    rows = [
+        (replace(s, superseded_by=retire[s.doc_id][0], valid_until=retire[s.doc_id][1])
+         if s.doc_id in retire else s, old.vectors[i])
+        for i, s in enumerate(old.spans) if s.doc_id not in drop
+    ]  # fmt: skip
     rows += list(zip(spans, vectors, strict=True))
     rows.sort(key=lambda r: (r[0].doc_id, r[0].n))
     merged = np.stack([v for _, v in rows]) if rows else np.zeros((0, 0), np.float32)

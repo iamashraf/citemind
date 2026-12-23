@@ -8,7 +8,7 @@ never replaced.
 import hashlib
 import json
 import re
-from collections.abc import Container, Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, date, datetime, timedelta
 
 from citemind.provider.records import DocumentRecord
@@ -27,7 +27,10 @@ MAX_TAGS, MAX_TAG_CHARS, MAX_TEXT_FIELD = 32, 64, 256
 SPAN_BYTES = 512
 BODY_SLACK = 16 * 1024  # the JSON around the text
 JSON_ESCAPE = 6  # a control character in ASCII-escaped JSON is six bytes
-HASHED = ("id", "text", "labels", "effective_date", "tags", "approved_by", "source", "supersedes")
+HASHED = (
+    "id", "text", "labels", "effective_date", "tags", "approved_by", "source", "supersedes",
+    "keep_superseded",
+)  # fmt: skip
 
 
 class Rejected(Exception):
@@ -66,7 +69,11 @@ def record_sha256(record: dict) -> str:
     """sha256 of the canonical JSON (sorted keys, no spaces, UTF-8, no ASCII escapes) of the
     hashed fields. Absent, null, empty-string and empty-list optionals are left out. Not the
     revision, not content_sha256."""
-    fields = {k: record[k] for k in HASHED if record.get(k) not in (None, "", [])}
+    fields = {
+        k: record[k]
+        for k in HASHED
+        if record.get(k) not in (None, "", []) and record.get(k) is not False
+    }
     canonical = json.dumps(fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canonical.encode()).hexdigest()
 
@@ -82,11 +89,19 @@ def _clean(value: object) -> bool:
     return True
 
 
-def _ids(body: dict, own: str, known: Container[str]) -> list[str]:
+def named(known: Mapping[str, dict], own: str, targets: Iterable[str]) -> set[str]:
+    """Ids that this record or one of its targets already names in a stored supersedes (E6 step 1,
+    E4): an unrouted or corpus id stays a valid target while named, though no PUT can make it."""
+    held = (known.get(each, {}) for each in (own, *targets))
+    return {i for entry in held for i in entry.get("supersedes", ())}
+
+
+def _ids(body: dict, own: str, known: Mapping[str, dict]) -> list[str]:
     found = body.get("supersedes", [])
     if not isinstance(found, list) or len(found) > MAX_SUPERSEDES or own in found:
         raise invalid("supersedes")
-    if not all(_clean(i) and (valid_id(i) or i in known) for i in found):  # corpus ids too
+    stored = named(known, own, [i for i in found if isinstance(i, str)])
+    if not all(_clean(i) and (valid_id(i) or i in known or i in stored) for i in found):
         raise invalid("supersedes")
     return sorted(set(found))
 
@@ -108,11 +123,12 @@ def parse_put(
     body: object,
     allowed: frozenset[str] | None,
     max_bytes: int,
-    known: Container[str] = (),
+    known: Mapping[str, dict] | None = None,
 ) -> dict:
     """The record a PUT body describes, or Rejected. Unknown fields are ignored (B1).
 
-    known: ids the store holds, so supersedes may name a corpus id such as cards/fees.
+    known: the store's manifest, so supersedes may name a corpus id such as cards/fees, also
+    after it was unrouted while a stored record names it.
     """
     if not valid_id(doc_id):
         raise invalid("id")
@@ -152,7 +168,10 @@ def parse_put(
         extras[key] = body.get(key, "")
         if not _clean(extras[key]) or len(extras[key]) > MAX_TEXT_FIELD:
             raise invalid(key)
-    tags, supersedes = _tags(body), _ids(body, doc_id, known)
+    tags, supersedes = _tags(body), _ids(body, doc_id, known or {})
+    keep = body.get("keep_superseded", False)
+    if type(keep) is not bool or (keep and not supersedes):  # E6 step 1: a retain PUT names targets
+        raise invalid("keep_superseded")
     content = hashlib.sha256(raw).hexdigest()
     if body.get("content_sha256") != content:
         raise Rejected(422, "sha_mismatch", "content_sha256")
@@ -160,16 +179,18 @@ def parse_put(
         raise Rejected(403, "label_not_allowed", "labels")
     return {
         "id": doc_id, "revision": revision, "text": text, "labels": sorted(set(labels)),
-        "effective_date": stamp, "tags": tags, "supersedes": supersedes,
+        "effective_date": stamp, "tags": tags, "supersedes": supersedes, "keep_superseded": keep,
         "content_sha256": content, **extras,
     }  # fmt: skip
 
 
-def to_record(rec: dict) -> DocumentRecord:
+def to_record(
+    rec: dict, superseded_by: str | None = None, valid_until: str | None = None
+) -> DocumentRecord:
     """Labels are exactly the ones the host sent: nothing is inferred from the text."""
     return DocumentRecord(
         rec["id"], rec["text"], frozenset(rec["labels"]), rec["effective_date"],
-        tags=tuple(rec["tags"]), revision=rec["revision"],
+        superseded_by, tuple(rec["tags"]), rec["revision"], valid_until,
     )  # fmt: skip
 
 

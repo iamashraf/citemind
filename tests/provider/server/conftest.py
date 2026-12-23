@@ -36,14 +36,16 @@ class FakeRetriever:
     def __init__(self, hits=(), index_version="v1", labels=("public", "verified")):
         self.hits, self.index_version, self.labels = list(hits), index_version, frozenset(labels)
         self.calls: list[tuple[str, frozenset[str], int]] = []
+        self.views: list[tuple[bool, str | None]] = []  # (include_superseded, as_of) per call
         self.delay = 0.0
         self.gate: threading.Event | None = None  # search waits on it
         self.entered = threading.Semaphore(0)
         self.error: Exception | None = None
         self.leaky = False  # ignore labels, as a buggy retriever would
 
-    def search(self, query, labels, k, timeout=None):
+    def search(self, query, labels, k, timeout=None, include_superseded=False, as_of=None):
         self.calls.append((query, labels, k))
+        self.views.append((include_superseded, as_of))
         self.entered.release()
         if self.gate:
             self.gate.wait(5)

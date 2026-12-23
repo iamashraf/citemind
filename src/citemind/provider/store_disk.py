@@ -23,6 +23,7 @@ from citemind.provider.records import DocumentRecord
 from citemind.provider.snapshot import read_folder
 
 ENTRY_KEYS = ("revision", "content_sha256", "labels", "effective_date", "tags", "supersedes")
+KEPT = ("supersedes", "effective_date", "keep_superseded")
 BLOB_KEYS = ("id", "text", "labels", "effective_date", "tags", "approved_by", "source")
 
 
@@ -31,10 +32,14 @@ def stamp() -> str:
 
 
 def tombstone(entry: dict | None, now: str, version: str) -> dict:
-    """Final. An id that is already withdrawn keeps its first withdrawal."""
+    """Final. An id that is already withdrawn keeps its first withdrawal.
+
+    A retain record keeps what E17 needs to restore the editions it named after a route flap.
+    """
     if entry and entry["state"] == "withdrawn":
         return entry
-    return {
+    kept = {k: entry[k] for k in KEPT} if entry and entry.get("keep_superseded") else {}
+    return kept | {
         "revision": entry["revision"] if entry else 0, "state": "withdrawn",
         "withdrawn_at": now, "updated_at": now, "withdrawn_index_version": version,
     }  # fmt: skip
@@ -117,7 +122,8 @@ class Disk:
         data = json.loads((self.blobs / entry["blob"]).read_bytes())
         return DocumentRecord(
             doc_id, data["text"], frozenset(data["labels"]), data["effective_date"],
-            None, tuple(data["tags"]), entry["revision"],
+            entry.get("superseded_by"), tuple(data["tags"]), entry["revision"],
+            entry.get("valid_until"),
         )  # fmt: skip
 
     def seed(self, corpus: Path | None) -> tuple[dict, list[tuple[str, str]]]:

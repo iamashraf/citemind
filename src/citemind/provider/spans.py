@@ -25,6 +25,7 @@ class Span:
     labels: frozenset[str]
     effective_date: str
     superseded_by: str | None
+    valid_until: str | None = None
 
     @property
     def embed_text(self) -> str:
@@ -38,6 +39,23 @@ def is_iso_date(value: str) -> bool:
         return bool(_DATE.fullmatch(value)) and bool(date.fromisoformat(value))
     except ValueError:
         return False
+
+
+def in_view(
+    effective_date: str,
+    superseded_by: str | None,
+    valid_until: str | None,
+    include_superseded: bool = False,
+    as_of: str | None = None,
+) -> bool:
+    """Is an edition part of what a request asks for? E9 to E11, dates are UTC YYYY-MM-DD."""
+    if as_of:
+        return (
+            is_iso_date(effective_date)
+            and effective_date <= as_of
+            and (not superseded_by or bool(valid_until) and as_of < valid_until)
+        )
+    return include_superseded or not superseded_by
 
 
 def normalise(text: str) -> str:
@@ -90,6 +108,7 @@ def split_spans(record: DocumentRecord) -> list[Span]:
                     record.labels,
                     record.effective_date,
                     record.superseded_by,
+                    record.valid_until,
                 )
             )
     return spans

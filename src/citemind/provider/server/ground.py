@@ -10,7 +10,7 @@ from typing import Protocol
 from citemind.config import Provider
 from citemind.provider.server import rails
 from citemind.provider.server.contract import GroundRequest, provider_info
-from citemind.provider.spans import evidence_sha256, normalise
+from citemind.provider.spans import evidence_sha256, in_view, normalise
 
 log = logging.getLogger("citemind.provider")
 ID_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,31}:[A-Za-z0-9._:@#/-]{1,200}$")
@@ -30,6 +30,7 @@ class Hit:
     effective_date: str
     superseded_by: str | None
     score: float
+    valid_until: str | None = None
 
 
 GATE_SPANS = 2  # the answerability gate scores the top two hits: that is what min_logit measured
@@ -50,8 +51,17 @@ class Retriever(Protocol):
         """Every label held by any document, for capabilities."""
         ...
 
-    def search(self, query: str, labels: frozenset[str], k: int, timeout: float) -> list[Hit]:
-        """At most k hits, best first. Hidden and superseded spans are never returned.
+    def search(
+        self,
+        query: str,
+        labels: frozenset[str],
+        k: int,
+        timeout: float,
+        include_superseded: bool = False,
+        as_of: str | None = None,
+    ) -> list[Hit]:
+        """At most k hits, best first. Hidden spans are never returned, and a superseded one only
+        when include_superseded or as_of asks for it (E9 to E11).
 
         Raises DeadlineExceeded when slower than timeout seconds."""
         ...
@@ -93,6 +103,7 @@ def _evidence(hit: Hit) -> dict:
         "labels": list(hit.labels),
         "effective_date": hit.effective_date if _DATE.fullmatch(hit.effective_date) else None,
         "superseded_by": hit.superseded_by,
+        "valid_until": hit.valid_until,
         "score": hit.score,
     }
 
@@ -116,6 +127,8 @@ def _ground(
     by["gate"] names which gate refused (dense or answerability), for the log only.
     """
     by = {} if by is None else by
+    if gate and request.past:  # the gate never trained on old editions: dense score only (logged)
+        gate, by["gate"] = None, "skipped_past"
     if rule := rails.check(request.query):  # a refusal is an answer, never an error
         log.info("refused rule=%s", rule)  # the rule name only, never the query
         return _none(retriever, cfg, "refused")
@@ -126,15 +139,28 @@ def _ground(
         return _none(retriever, cfg, "deadline")
     try:
         k = max(request.max_items, GATE_SPANS) if gate else request.max_items
-        hits = retriever.search(request.query, request.labels, k, remaining)
+        hits = retriever.search(
+            request.query, request.labels, k, remaining, request.include_superseded, request.as_of
+        )
     except DeadlineExceeded:
         return _none(retriever, cfg, "deadline")
     if clock() >= deadline_at:  # a late answer is no answer (S9)
         return _none(retriever, cfg, "deadline")
     if not hits:
         return _none(retriever, cfg, "not_in_corpus")
-    if any(not h.labels or not set(h.labels) <= request.labels or h.superseded_by for h in hits):
-        raise ValueError("retriever returned a hidden or superseded hit")  # fail closed
+    if any(
+        not h.labels
+        or not set(h.labels) <= request.labels
+        or not in_view(
+            h.effective_date,
+            h.superseded_by,
+            h.valid_until,
+            request.include_superseded,
+            request.as_of,
+        )
+        for h in hits
+    ):
+        raise ValueError("retriever returned a hidden hit or one outside the view")  # fail closed
     kept = [h for h in hits if h.score >= cfg.min_score]
     if not kept:
         by["gate"] = "dense"
@@ -172,6 +198,14 @@ def _ground(
     return _reply(retriever, cfg, "found", evidence=evidence, **extra)
 
 
+def _past(request: GroundRequest, reply: dict) -> str:
+    """The log suffix of a past-period request: its view and how many old editions it returned."""
+    if not request.past:
+        return ""
+    old = sum(bool(e["superseded_by"]) for e in reply.get("evidence", []))
+    return f" as_of={request.as_of or '-'} all={request.include_superseded} old={old}"
+
+
 def ground(
     retriever: Retriever,
     request: GroundRequest,
@@ -184,11 +218,12 @@ def ground(
     by: dict = {}
     reply = _ground(retriever, request, cfg, deadline_at, clock, gate, by)
     log.info(
-        "ground status=%s reason=%s gate=%s low=%s ids=%s",
+        "ground status=%s reason=%s gate=%s low=%s ids=%s%s",
         reply["status"],
         reply.get("reason", "-"),
         by.get("gate", "-"),
         bool(reply.get("low_confidence")),
         ",".join(e["id"] for e in reply.get("evidence", [])) or "-",
+        _past(request, reply),
     )
     return reply

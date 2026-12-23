@@ -20,7 +20,15 @@ class SnapshotRetriever:
     def labels(self) -> frozenset[str]:
         return frozenset().union(*(s.labels for s in self.snapshot.spans))
 
-    def search(self, query: str, labels: frozenset[str], k: int, timeout: float) -> list[Hit]:
+    def search(
+        self,
+        query: str,
+        labels: frozenset[str],
+        k: int,
+        timeout: float,
+        include_superseded: bool = False,
+        as_of: str | None = None,
+    ) -> list[Hit]:
         try:  # a stalled embedder must not hold a request slot past the deadline
             vector = self.embedder.embed([query], timeout=timeout)[0]
         except httpx.TimeoutException, TimeoutError:
@@ -35,7 +43,8 @@ class SnapshotRetriever:
                 labels=tuple(sorted(s.labels)),
                 effective_date=s.effective_date,
                 superseded_by=s.superseded_by,
+                valid_until=s.valid_until,
                 score=score,
             )
-            for s, score in self.snapshot.search(vector, labels, k)
+            for s, score in self.snapshot.search(vector, labels, k, include_superseded, as_of)
         ]
