@@ -122,7 +122,8 @@ def test_capabilities_show_the_actions_and_count_hits_per_rule_since_start(serve
 def test_the_answerability_gate_scores_only_what_the_guard_kept(serve):
     scorer = FakeScorer([3.0, 3.0])
     gate = ScorerGate(scorer, 0.0)
-    ret = guarded([hit(1, 0.9), hit(2, 0.8, text="in euros"), hit(3, 0.7, text="in euros")])
+    three = [hit(1, 0.9), hit(2, 0.8, text="in euros"), hit(3, 0.7, text="in euros")]
+    ret = guarded_with(three, Scope(actions={"qualifier_unattested": "refuse"}))
     serve(
         {"answerability": Answerability("unused", 0.0, BASE_MODEL)}, ret=ret, gate=gate
     ).client.ground(query="late fee in euros")

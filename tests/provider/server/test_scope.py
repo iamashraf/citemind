@@ -114,7 +114,7 @@ def doc_hit(n, doc, **kw):
         ("pay a fee in euros", "cards/fees", True),
         ("pay a fee in euros", "cards/abroad", False),
         ("pay a fee in US dollars", "cards/fees", False),
-        ("fee next year", "loans/personal", True),
+        ("fee next year", "loans/personal", False),  # another span says it: not this one
         ("fee next year", "cards/fees", False),
         ("fee in 2026", "cards/abroad", True),  # the effective date's year
         ("fee in 2027", "cards/abroad", False),
@@ -146,12 +146,24 @@ def test_refuse_drops_only_the_unattested_spans():
     assert verdict.hits == ["qualifier_unattested"]
 
 
-def test_flag_keeps_every_span_attested_first_and_flags_only_when_none_attests(index):
+def test_flag_keeps_every_span_in_order_and_reads_the_top_one(index):
     a, b = doc_hit(1, "cards/fees"), doc_hit(2, "cards/abroad")
-    some = check(index, "fee in euros", [b, a])
-    assert some.kept == [a, b] and some.notes == [] and some.hits == []
-    none = check(index, "fee in euros", [b])
-    assert none.kept == [b] and none.notes == ["qualifier_unattested"] and none.reason is None
+    top = check(index, "fee in euros", [a, b])
+    assert top.kept == [a, b] and top.notes == [] and top.hits == []
+    under = check(index, "fee in euros", [b, a])
+    assert under.kept == [b, a] and under.notes == ["qualifier_unattested"]
+    assert under.reason is None and under.dropped == []
+
+
+def test_a_year_is_attested_by_the_span_or_its_edition_not_by_another_span_of_the_doc():
+    changes = span("cards/fees", "What changed from the 2025 edition: lower fees.")
+    index = ScopeIndex.build([*DOCS, changes], ON)
+    plain = doc_hit(1, "cards/fees")  # a current span of a doc that names 2025 elsewhere
+    assert check(index, "late fee in 2025", [plain]).notes == ["year"]
+    assert check(index, "late fee in 2026", [plain]).notes == []  # its edition's year
+    ranged = doc_hit(1, "cards/fees", effective_date="2024-02-01", valid_until="2026-01-31")
+    assert check(index, "late fee in 2025", [ranged]).notes == []  # in force all of 2025
+    assert check(index, "fee in euros", [plain]).notes == []  # a currency: the doc attests
 
 
 def test_a_span_that_states_the_qualifier_is_enough_without_its_document(index):

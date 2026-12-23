@@ -11,8 +11,10 @@ year                  a year, last year or next year that a span and its documen
 
 Each rule's action (config provider.scope.actions) is refuse, flag or off. flag keeps every span
 and returns found with the rule as a note; ground() then sets low_confidence true. For the two
-qualifier rules, flag fires only when no kept span attests the words, attested spans go first, and
-refuse drops the unattested spans (none, below_gate, when none remain).
+qualifier rules, flag fires when the top kept span does not attest the words, and refuse drops the
+unattested spans (none, below_gate, when none remain). A currency, segment or channel is attested by
+the span or any span of its document; a year only by the span's own text or its edition's dates, so
+a current edition that mentions an old year elsewhere does not answer for that year.
 
 A word outside the closed lists here never blocks a question.
 """
@@ -204,15 +206,14 @@ class ScopeIndex:
                     continue
                 good, bad = kept, []
             else:
-                good = [h for h in kept if wanted[rule] <= self._stated(h, attested)]
+                doc_wide = rule == "qualifier_unattested"
+                good = [h for h in kept if wanted[rule] <= self._stated(h, attested, doc_wide)]
                 bad = [h for h in kept if h not in good]
-                if not bad or (action == "flag" and good):
-                    kept = good + bad  # attested evidence first
-                    continue
+                if not bad or (action == "flag" and kept[0] in good):
+                    continue  # a flag reads the top span: the one a host quotes first
             hits.append(rule)
             if action == "flag":
                 notes.append(rule)
-                kept = good + bad
             elif rule in plain or not good:
                 return Verdict(REASONS[rule], rule, [] if bad else kept, dropped + bad, hits=hits)
             else:
@@ -228,9 +229,14 @@ class ScopeIndex:
         )
 
     @staticmethod
-    def _stated(hit: Hit, attested: dict) -> set[str]:
-        doc = attested.get(hit.document_id, set())
-        return doc | _attests(f"{hit.title}\n{hit.heading_path}\n{hit.text}")
+    def _stated(hit: Hit, attested: dict, doc_wide: bool = True) -> set[str]:
+        own = _attests(f"{hit.title}\n{hit.heading_path}\n{hit.text}")
+        if doc_wide:
+            return own | attested.get(hit.document_id, set())
+        years = [
+            int(m[1]) for d in (hit.effective_date, hit.valid_until or "") if (m := _YEAR.match(d))
+        ]
+        return own | {f"year:{y}" for y in range(min(years, default=0), max(years, default=-1) + 1)}
 
 
 def _own_account(low: str) -> bool:
