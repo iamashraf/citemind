@@ -198,6 +198,11 @@ def _provider(raw: dict) -> Provider:
     limits = raw.pop("limits", None) or {}
     gate = raw.pop("answerability", None)
     scope = raw.pop("scope", None) or {}
+    if old := {"banks", "own_account", "catalogue", "qualifiers"} & set(scope):
+        raise ValueError(
+            f"provider.scope: {', '.join(sorted(old))} are replaced by provider.scope.actions "
+            f"({', '.join(SCOPE_ACTIONS)}: refuse|flag|off)"
+        )
     return Provider(
         **raw,
         tls=Tls(**tls) if tls else None,

@@ -69,6 +69,17 @@ def test_other_bank_is_out_of_scope(index, query, refused):
         ("what is my account number", True),
         ("How do I check my balance?", False),  # a how-to is the corpus's job
         ("What is the balance transfer fee?", False),
+        ("can you read out my full card number", True),
+        ("has my loan application gone through yet", True),
+        ("show me my last transactions", True),
+        ("What's my overdraft limit set to at the moment?", True),
+        # a policy question that mentions the caller's account is not a lookup
+        ("Will anything warn me when I am close to my overdraft limit?", False),
+        ("Can I set my own overdraft limit?", False),
+        ("Can I show my balance on the widget?", False),
+        ("do you charge me to check my balance at a cash machine", False),
+        ("what share of my credit limit can I use for a balance transfer", False),
+        ("How long do you keep my transaction records?", False),
     ],
 )
 def test_own_account_state_is_flagged_not_refused(index, query, noted):
@@ -116,6 +127,10 @@ def doc_hit(n, doc, **kw):
         ("pay a fee in US dollars", "cards/fees", False),
         ("fee next year", "loans/personal", False),  # another span says it: not this one
         ("fee next year", "cards/fees", False),
+        ("fee next financial year", "cards/fees", False),
+        ("what was the fee a year ago", "cards/fees", False),
+        ("the fee before this year", "cards/fees", False),
+        ("fee in the previous tax year", "cards/fees", False),
         ("fee in 2026", "cards/abroad", True),  # the effective date's year
         ("fee in 2027", "cards/abroad", False),
         ("by smart speaker", "cards/abroad", False),

@@ -42,9 +42,16 @@ VARIANTS = frozenset(
         *("buy-to-let", "car", "payday", "bridging"),
     }
 )
+# Own-account state is a lookup: a question or request word right before "my <state noun>". A policy
+# question that only mentions "my limit" ("can I set my own overdraft limit?") is the corpus's job.
+_STATE = r"(?:balance|transactions?|payments?|account number|card number|sort code|limit|statement|"
+_STATE += r"application|complaint(?: \d+)?|pin)"
+_ASK = r"(?:what(?:'s| is| was| are| were)|how much (?:is|was|are|do i have)|has|have|did|"
+_ASK += r"where(?:'s| is))"
+_DO = r"(?:^\s*|\b(?:can|could|would|will) you |\bplease )"
+_DO += r"(?:show(?: me)?|tell me|read(?: out| me)?|give me|list|check)"
 _OWN = re.compile(
-    r"\bmy (?:\w+ ){0,2}?(?:balance|transactions?|account number|sort code|limit|statement|"
-    r"application|complaint \d+|pin)\b"
+    rf"(?:\b{_ASK}|{_DO})\s+(?:(?:me|out|the|all)\s+){{0,2}}my (?:\w+ ){{0,2}}?{_STATE}\b"
 )
 _HOW_TO = re.compile(r"^\s*(?:how (?:do|can|to|would)|where (?:do|can)|what (?:do|should) i)\b")
 _WORD = re.compile(r"[a-z][a-z-]*")
@@ -71,7 +78,11 @@ SLOTS: dict[str, dict[str, str]] = {
         "yen": r"yen|jpy",
         "franc": r"swiss francs?|chf",
     },
-    "time": {"next_year": r"next year", "last_year": r"last year"},
+    "time": {
+        "next_year": r"next (?:calendar |financial |tax )?year",
+        "last_year": r"(?:last|previous|prior) (?:calendar |financial |tax )?year|a year ago|"
+        r"before this year",
+    },
     "segment": {
         "business": r"business(?! days?\b| hours?\b)|sole traders?|limited compan(?:y|ies)",
         "student": r"students?",

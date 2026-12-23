@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from citemind.config import SCOPE_ACTIONS, _provider, load_config
 
 
@@ -43,3 +45,8 @@ def test_a_scope_block_overrides_one_rule_and_can_switch_the_guard_off():
     p = _provider({**LIVE_PROVIDER, "scope": {"actions": {"year": "refuse"}}})
     assert p.scope.actions == SCOPE_ACTIONS | {"year": "refuse"}
     assert _provider({**LIVE_PROVIDER, "scope": {"enabled": False}}).scope.enabled is False
+
+
+def test_the_old_per_rule_switches_fail_at_load_with_the_new_names():
+    with pytest.raises(ValueError, match=r"provider\.scope: banks.*provider\.scope\.actions"):
+        _provider({**LIVE_PROVIDER, "scope": {"enabled": True, "banks": False}})
