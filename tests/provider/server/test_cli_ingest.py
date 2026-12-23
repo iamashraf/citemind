@@ -69,3 +69,14 @@ def test_refuses_without_an_ingest_dir_or_with_equal_tokens(tmp_path, monkeypatc
         ingest_dir=str(tmp_path / "store"),
     )  # fmt: skip
     assert same.exit_code == 1 and "must differ" in same.output
+
+
+def test_a_purge_token_file_is_a_third_token_and_needs_ingest(tmp_path, monkeypatch, embedder):
+    (tmp_path / "purge").write_text("purge-token")
+    ingest = {"write_token_file": str(tmp_path / "write"), "ingest_dir": str(tmp_path / "store")}
+    ok = run(tmp_path, monkeypatch, embedder, purge_token_file=str(tmp_path / "purge"), **ingest)
+    assert ok.exit_code == 0 and "ingest on" in ok.output
+    same = run(tmp_path, monkeypatch, embedder, purge_token_file=str(tmp_path / "write"), **ingest)
+    assert same.exit_code == 1 and "must differ" in same.output
+    alone = run(tmp_path, monkeypatch, embedder, purge_token_file=str(tmp_path / "purge"))
+    assert alone.exit_code == 1 and "needs ingest" in alone.output

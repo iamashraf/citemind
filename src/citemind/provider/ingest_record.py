@@ -137,6 +137,8 @@ def parse_put(
     known: the store's manifest, so supersedes may name a corpus id such as cards/fees, also
     after it was unrouted while a stored record names it.
     """
+    if (known or {}).get(doc_id, {}).get("purged"):
+        raise Rejected(409, "purged")  # E17 rev 8: whatever the content
     if not valid_id(doc_id):
         raise invalid("id")
     if not isinstance(body, dict):

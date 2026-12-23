@@ -31,6 +31,8 @@ def verdict(entry: dict | None, rec: dict, sha: str) -> bool:
     """E6 steps 2 to 4: True for an exact repeat, False to go on, or Rejected (409)."""
     if entry is None:
         return False
+    if entry.get("purged"):
+        raise Rejected(409, "purged")  # E17 rev 8: whatever the content
     if entry["state"] == "withdrawn":
         raise Rejected(409, "withdrawn")  # a tombstone is final, whatever the revision
     exact = rec["revision"] == entry["revision"] and entry["record_sha256"] == sha

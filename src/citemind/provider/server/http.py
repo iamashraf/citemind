@@ -143,14 +143,24 @@ class Handler(FirstReadGuard, BaseHTTPRequestHandler):
         """Sends 403 or 401 and returns the status, or None when the caller may pass."""
         if self.srv.reloader and not auth.san_allowed(self.peer_cert, identities):
             return self._fail(403, "forbidden")
-        if not auth.bearer_ok(self.headers.get("Authorization", ""), token):
+        given, purge = self.headers.get("Authorization", ""), self.srv.purge_token
+        if not auth.bearer_ok(given, token):
+            # a known token outside its scope: the purge token only purges and verifies, and a
+            # leaked write token can withdraw, never purge
+            other = self.srv.write_token if token == purge else purge
+            if other and auth.bearer_ok(given, other):
+                return self._fail(403, "forbidden")
             return self._send(
                 401, error_body("unauthorized", request_id=self.request_id),
                 {"WWW-Authenticate": "Bearer"},
             )  # fmt: skip
         return None
 
-    def _write_denied(self) -> int | None:
+    def _write_denied(self, scope: str = "write") -> int | None:
+        """scope write: the write token. purge: the purge token. verify (GET one id): either."""
+        purge, header = self.srv.purge_token, self.headers.get("Authorization", "")
+        if purge and (scope == "purge" or scope == "verify" and auth.bearer_ok(header, purge)):
+            return self._denied(purge, self.srv.cfg.write_allowed_san)  # the ingest identity
         return self._denied(self.srv.write_token or "", self.srv.cfg.write_allowed_san)
 
     def _route(self) -> int:
@@ -158,7 +168,8 @@ class Handler(FirstReadGuard, BaseHTTPRequestHandler):
         if path == documents.PREFIX or path.startswith(documents.PREFIX + "/"):
             if self.srv.store is None:  # ingest is off: the routes do not exist
                 return self._fail(404, "not_found")
-            return documents.serve(self, self.srv.store, path, query)
+            purging = self.srv.purge_token is not None
+            return documents.serve(self, self.srv.store, path, query, purging)
         allowed = [m for m, p in ROUTES if p == path]
         if not allowed:
             return self._fail(404, "not_found")
@@ -177,9 +188,11 @@ class Handler(FirstReadGuard, BaseHTTPRequestHandler):
             case "capabilities":
                 r = self.srv.retriever
                 ingest = self.srv.store is not None
-                return self._send(
-                    200, capabilities(self.srv.cfg, r.index_version, r.labels, ingest)
-                )
+                caps = capabilities(self.srv.cfg, r.index_version, r.labels, ingest)
+                if self.srv.purge_token:  # rev 8: no backups are made, nothing is left to expire
+                    caps["supports"]["purge"] = True
+                    caps["limits"] |= {"purge_complete_days": 0, "backup_retention_days": 0}
+                return self._send(200, caps)
             case _:
                 return self._send(200, {"status": "ok"})
 
@@ -221,6 +234,7 @@ class _Server(ThreadingHTTPServer):
     conns: Connections  # open connections: a stalled peer holds one, not a thread pool
     store: DocumentStore | None  # None: ingest is off
     write_token: str | None
+    purge_token: str | None  # None: purge is not declared
     gate: Gate | None  # None: the answerability gate is off
 
     def process_request(self, request, client_address) -> None:
@@ -261,12 +275,14 @@ def make_server(
     write_token: str | None = None,
     embedding_model: str | None = None,
     gate: Gate | None = None,
+    purge_token: str | None = None,
 ) -> ThreadingHTTPServer:
     """Refuses to start without a gate for this model, a token, a TLS identity or a write token."""
-    startup.check(cfg, token, reloader, store, write_token, embedding_model, gate)
+    startup.check(cfg, token, reloader, store, write_token, embedding_model, gate, purge_token)
     server = _Server((cfg.host, cfg.port), Handler)
     server.cfg, server.token, server.retriever, server.reloader = cfg, token, retriever, reloader
     server.store, server.write_token, server.gate = store, write_token or None, gate
+    server.purge_token = purge_token or None
     server.conns = Connections(cfg.limits.max_connections)
     server.slots = threading.BoundedSemaphore(cfg.limits.max_concurrency)
     return server

@@ -146,6 +146,7 @@ class Provider:
     limits: Limits = field(default_factory=Limits)
     write_token_file: str | None = None  # unset: ingest is off and /v1/documents is 404
     write_allowed_san: list[str] = field(default_factory=list)  # needed with tls and ingest
+    purge_token_file: str | None = None  # unset: purge is not declared; needs write_token_file
     ingest_dir: str | None = None  # the document store; seeded from corpus.path once
     ingest_labels: list[str] | None = None  # allowlist for PUT labels; unset: any label
     calibrated_model: str | None = None  # the embedding model min_score was measured with

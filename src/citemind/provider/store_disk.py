@@ -44,6 +44,10 @@ def tombstone(entry: dict | None, now: str, version: str) -> dict:
     if entry and entry["state"] == "withdrawn":
         return entry
     kept = {k: entry[k] for k in KEPT} if entry and entry.get("keep_superseded") else {}
+    if (
+        entry and "record_sha256" in entry
+    ):  # what a purge's expected_record_sha256 is checked against
+        kept["record_sha256"] = entry["record_sha256"]
     return kept | {
         "revision": entry["revision"] if entry else 0, "state": "withdrawn",
         "withdrawn_at": now, "updated_at": now, "withdrawn_index_version": version,

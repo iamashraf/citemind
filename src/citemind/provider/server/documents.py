@@ -7,6 +7,8 @@ from email.message import Message
 from typing import Protocol
 from urllib.parse import parse_qs, unquote
 
+from citemind.provider import purge
+from citemind.provider import purge_ledger as ledger
 from citemind.provider.ingest_record import Rejected
 from citemind.provider.server import rails
 from citemind.provider.server.contract import Invalid
@@ -28,7 +30,7 @@ class Exchange(Protocol):
     def _send(self, status: int, payload: dict, headers: dict | None = None) -> int: ...
     def _fail(self, status: int, code: str, field: str | None = None) -> int: ...
     def _read_json(self, limit: int) -> object: ...
-    def _write_denied(self) -> int | None: ...
+    def _write_denied(self, scope: str = "write") -> int | None: ...
 
 
 def audit(ex: Exchange, op: str, doc_id: str, **seen: object) -> None:
@@ -101,24 +103,49 @@ def _write(
     return 200, state
 
 
-def serve(ex: Exchange, store: DocumentStore, path: str, query: str) -> int:
+def _purge(
+    ex: Exchange, store: DocumentStore, doc_id: str, on: bool, seen: dict
+) -> tuple[int, dict]:
+    if not on:
+        raise Rejected(422, "unsupported")  # supports.purge is not declared
+    req = ledger.parse(ex._read_json(ledger.MAX_BODY))
+    seen |= {k: req[k] for k in ("purge_request_id", "reason", "audit_id", "approved_by")}
+    reply, counts, result = purge.run(store, doc_id, req)
+    op = "purge_dry_run" if req["dry_run"] else "purge"
+    audit(ex, op, doc_id, result=result, new=reply.get("index_version", ""),
+          purge_id=reply.get("purge_id", "-"), **counts, **seen)  # fmt: skip
+    return 200, reply
+
+
+def serve(
+    ex: Exchange, store: DocumentStore, path: str, query: str, purging_on: bool = False
+) -> int:
     doc_id = unquote(path.removeprefix(PREFIX + "/")) if path != PREFIX else None
     if doc_id == "":
         return ex._fail(404, "not_found")
+    purging = ex.command == "POST" and doc_id is not None and doc_id.endswith("/purge")
+    if purging:  # POST only: a corpus id such as ops/purge is still read with GET
+        doc_id = str(doc_id).removesuffix("/purge")
     allowed = ("GET",) if doc_id is None else ("GET", "PUT", "DELETE")
     length = str(ex.headers.get("Content-Length", ""))
     seen: dict = {"bytes": int(length) if length.isascii() and length.isdigit() else 0}
-    if (denied := ex._write_denied()) is not None:  # credentials first: a stranger learns nothing
+    scope = "verify" if ex.command == "GET" and doc_id is not None else "write"
+    if (denied := ex._write_denied("purge" if purging and purging_on else scope)) is not None:
         audit(ex, ex.command.lower(), "-", result="unauthorized" if denied == 401 else "forbidden")
-        return denied
-    if ex.command not in allowed:
+        return denied  # credentials first: a stranger learns nothing
+    if ex.command not in allowed and not purging:
         return ex._send(405, {"error": "method_not_allowed"}, {"Allow": ", ".join(allowed)})
     args = parse_qs(query)
     op = "dry_run" if args.get("dry_run", [""])[0].lower() in ("true", "1") else ex.command.lower()
+    op = "purge" if purging else op
     try:
+        if purging:
+            return ex._send(*_purge(ex, store, str(doc_id), purging_on, seen))
         if doc_id is None:
             return ex._send(*_listing(store, args))
         if ex.command == "GET":
+            if gone := purge.gone(store, doc_id):
+                return ex._send(410, gone)
             state = store.get(doc_id)
             return ex._send(*((200, state) if state else (404, {"error": "not_found"})))
         return ex._send(*_write(ex, store, doc_id, args, seen))
