@@ -216,8 +216,8 @@ def _ground(
         return _reply(retriever, cfg, "none", reason="item_too_long", notes=notes)
     extra: dict = {"notes": notes} if notes else {}
     low = cfg.low_confidence_score
-    if low is not None and evidence[0]["score"] < low:
-        extra["low_confidence"] = True
+    if low is not None:  # score-gated: an explicit boolean on every found reply, never absent
+        extra["low_confidence"] = evidence[0]["score"] < low
     return _reply(retriever, cfg, "found", evidence=evidence, **extra)
 
 

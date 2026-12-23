@@ -146,7 +146,10 @@ def test_gate_and_low_confidence(serve):
     body = serve(ret=ret).client.ground()[2]
     assert [e["score"] for e in body["evidence"]] == [0.65] and body["low_confidence"] is True
     sure = serve(ret=FakeRetriever([hit(1, 0.9)])).client.ground()[2]
-    assert "low_confidence" not in sure
+    assert sure["low_confidence"] is False  # explicit on every found reply when score-gated
+    plain = serve({"low_confidence_score": None}, ret=FakeRetriever([hit(1, 0.9)]))
+    ungated = plain.client.ground()[2]
+    assert "low_confidence" not in ungated  # not score-gated: the field may be omitted
 
 
 def test_evidence_text_is_normalised_with_matching_sha(serve):

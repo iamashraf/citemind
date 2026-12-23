@@ -24,7 +24,7 @@ def test_a_found_reply_that_passes_the_gate_is_the_ungated_reply(serve):
     gated = served(serve, FakeScorer([3.0, -3.0])).ground()[2]
     plain.pop("request_id"), gated.pop("request_id")
     assert gated == plain and gated["status"] == "found"
-    assert set(gated) == {"status", "evidence", "index_version", "provider"}
+    assert set(gated) == {"status", "evidence", "index_version", "provider", "low_confidence"}
 
 
 def test_a_question_the_scorer_rejects_is_none_below_gate(serve):
