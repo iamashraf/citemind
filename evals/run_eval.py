@@ -69,7 +69,7 @@ def start(fake: bool, port: int = 0, corpus: Path | None = None, answerability: 
     if fake:
         p = replace(p, min_score=FAKE_GATES[0], low_confidence_score=FAKE_GATES[1])
     snapshot = build_snapshot(corpus or Path(cfg.corpus.path), embedder)
-    retriever = SnapshotRetriever(snapshot, embedder, p.name)
+    retriever = SnapshotRetriever(snapshot, embedder, p.name, p.scope)
     server = http.make_server(p, retriever, TOKEN, gate=load_gate(p))
     threading.Thread(target=lambda: server.serve_forever(0.05), daemon=True).start()
     return server, p
