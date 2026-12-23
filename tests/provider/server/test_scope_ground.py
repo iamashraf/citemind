@@ -39,7 +39,9 @@ def test_a_named_bank_is_none_out_of_scope_and_the_log_names_the_rule(serve, log
     _, _, body = srv.client.ground(query="overdraft rate at Barclays")
     assert body["status"] == "none" and body["reason"] == "out_of_scope"
     assert body["evidence"] == []
-    assert any("reason=out_of_scope gate=scope_banks" in x for x in log_lines())
+    assert any(
+        "reason=out_of_scope gate=scope_other_bank scope=other_bank " in x for x in log_lines()
+    )
 
 
 def test_the_dense_gate_decides_before_the_scope_guard(serve, log_lines):
@@ -48,18 +50,73 @@ def test_the_dense_gate_decides_before_the_scope_guard(serve, log_lines):
     assert any("gate=dense" in x for x in log_lines())
 
 
-def test_own_account_stays_found_with_a_note(serve):
+def guarded_with(hits, scope_cfg, spans=()):
+    ret = FakeRetriever(hits)
+    ret.scope = ScopeIndex.build(spans, scope_cfg)
+    return ret
+
+
+def test_own_account_is_found_flagged_low_confidence_with_a_note(serve, log_lines):
     _, _, body = serve(ret=guarded([hit(1, 0.9)])).client.ground(query="What is my balance?")
     assert body["status"] == "found" and body["notes"] == ["own_account"]
+    assert body["low_confidence"] is True  # 0.9 is above low_confidence_score: the flag decides
+    assert any("status=found" in x and "scope=own_account " in x for x in log_lines())
 
 
-def test_an_unattested_qualifier_drops_the_span_and_none_left_is_below_gate(serve, log_lines):
-    ret = guarded([hit(1, 0.9), hit(2, 0.8, id="citemind:cards/fees@2026-01-01#s2", text="euros")])
-    body = serve(ret=ret).client.ground(query="late fee in euros")[2]
-    assert [e["text"] for e in body["evidence"]] == ["euros"]
+def test_an_unattested_qualifier_is_kept_and_flagged_by_default(serve, log_lines):
     body = serve(ret=guarded([hit(1, 0.9)])).client.ground(query="late fee in dollars")[2]
+    assert body["status"] == "found" and len(body["evidence"]) == 1
+    assert body["notes"] == ["qualifier_unattested"] and body["low_confidence"] is True
+    assert any("scope=qualifier_unattested " in x for x in log_lines())
+
+
+def test_a_flag_sets_low_confidence_even_when_not_score_gated(serve):
+    srv = serve({"low_confidence_score": None}, ret=guarded([hit(1, 0.9)]))
+    body = srv.client.ground(query="late fee in dollars")[2]
+    assert body["low_confidence"] is True and body["notes"] == ["qualifier_unattested"]
+
+
+def test_refuse_drops_the_unattested_span_and_none_left_is_below_gate(serve, log_lines):
+    strict = Scope(actions={"qualifier_unattested": "refuse"})
+    two = [hit(1, 0.9), hit(2, 0.8, id="citemind:cards/fees@2026-01-01#s2", text="euros")]
+    body = serve(ret=guarded_with(two, strict)).client.ground(query="late fee in euros")[2]
+    assert [e["text"] for e in body["evidence"]] == ["euros"] and "notes" not in body
+    body = serve(ret=guarded_with([hit(1, 0.9)], strict)).client.ground(query="fee in dollars")[2]
     assert body["status"] == "none" and body["reason"] == "below_gate"
-    assert any("gate=scope_qualifiers" in x for x in log_lines())
+    assert any("gate=scope_qualifier_unattested" in x for x in log_lines())
+
+
+def test_a_year_question_without_as_of_is_found_and_flagged_never_dropped(serve):
+    body = serve(ret=guarded([hit(1, 0.9)])).client.ground(query="What was the late fee in 2025?")[
+        2
+    ]
+    assert body["status"] == "found" and len(body["evidence"]) == 1
+    assert body["notes"] == ["year"] and body["low_confidence"] is True
+
+
+def test_a_reply_with_no_guard_hit_logs_scope_dash(serve, log_lines):
+    serve(ret=guarded([hit(1, 0.9)])).client.ground(query="late fee")
+    assert any("status=found" in x and " scope=- " in x for x in log_lines())
+
+
+def test_capabilities_show_the_actions_and_count_hits_per_rule_since_start(serve):
+    srv = serve(ret=guarded([hit(1, 0.9)]))
+    caps = lambda: srv.client.request("GET", "/v1/capabilities")[2]  # noqa: E731
+    before = caps()
+    assert before["scope"] == {"enabled": True, "actions": Scope().actions}
+    assert set(before["scope_hits"]) == set(Scope().actions)
+    assert all(type(n) is int and n >= 0 for n in before["scope_hits"].values())
+    for q in ("rate at Barclays", "What is my balance?", "fee in dollars", "fee in 2025"):
+        srv.client.ground(query=q)
+    after = caps()["scope_hits"]
+    grew = {k: after[k] - before["scope_hits"][k] for k in after}
+    assert grew == {
+        "other_bank": 1,
+        "unknown_product": 0,
+        "own_account": 1,
+        "qualifier_unattested": 1,
+        "year": 1,
+    }
 
 
 def test_the_answerability_gate_scores_only_what_the_guard_kept(serve):
@@ -86,6 +143,27 @@ def test_the_answerability_gate_never_scores_a_span_below_min_score(serve):
 def test_a_corpus_without_the_guard_is_untouched(serve):
     _, _, body = serve(ret=FakeRetriever([hit(1, 0.9)])).client.ground(query="rate at Barclays")
     assert body["status"] == "found" and "notes" not in body
+
+
+# GroundResponse properties in contract v0.3/v0.4 (notes: optional, open vocabulary, S8)
+RESPONSE_FIELDS = {"status", "reason", "evidence", "index_version", "provider", "draft"}
+RESPONSE_FIELDS |= {"degraded", "low_confidence", "notes", "request_id"}
+
+
+@pytest.mark.parametrize(
+    ("query", "note"),
+    [("What is my balance?", "own_account"), ("fee in euros", "qualifier_unattested")],
+)
+def test_a_flagged_reply_keeps_the_contract_shape(serve, query, note):
+    body = serve(ret=guarded([hit(1, 0.9)])).client.ground(query=query)[2]
+    assert set(body) <= RESPONSE_FIELDS and {
+        "status",
+        "evidence",
+        "index_version",
+        "provider",
+    } <= set(body)
+    assert body["notes"] == [note] and all(isinstance(n, str) for n in body["notes"])
+    assert type(body["low_confidence"]) is bool
 
 
 @pytest.mark.skipif(not CORPUS.is_dir(), reason="the served corpus is not in this checkout")

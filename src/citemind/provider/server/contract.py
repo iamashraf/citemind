@@ -1,10 +1,11 @@
 """The /v1 wire contract: request validation, error bodies and capabilities."""
 
+import threading
 import unicodedata
 from dataclasses import dataclass
 from importlib.metadata import version
 
-from citemind.config import Limits, Provider
+from citemind.config import SCOPE_ACTIONS, Limits, Provider
 from citemind.provider.ingest_record import (
     DOC_ID_PATTERN,
     MAX_LABELS,
@@ -18,6 +19,19 @@ CONTRACT = "0.4"
 RETRY_MS = 1000
 RETRY_AFTER = {"Retry-After": str(RETRY_MS // 1000)}  # on every 429 and 503
 MAX_LABEL_CHARS = 64
+_SCOPE_HITS = dict.fromkeys(SCOPE_ACTIONS, 0)  # per scope rule since process start
+_SCOPE_LOCK = threading.Lock()
+
+
+def count_scope(rules: list[str]) -> None:
+    with _SCOPE_LOCK:
+        for rule in rules:
+            _SCOPE_HITS[rule] += 1
+
+
+def scope_hits() -> dict[str, int]:
+    with _SCOPE_LOCK:
+        return dict(_SCOPE_HITS)
 
 
 PRE_ROUTE_ERRORS = {  # for errors raised before a route runs, so they too use the JSON schema
@@ -146,6 +160,9 @@ def capabilities(
             is not None,  # v0.4 S12: low_confidence is a boolean
         },
         "p95_ms": None,
+        # the typed scope guard, visible: its actions and how often each rule fired
+        "scope": {"enabled": cfg.scope.enabled, "actions": dict(cfg.scope.actions)},
+        "scope_hits": scope_hits(),
         # no admission queue: a full provider answers 429 busy at once, so nothing waits or is shed
         "load": {
             "queue_depth": 0,

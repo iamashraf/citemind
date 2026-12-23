@@ -115,7 +115,7 @@ def test_capabilities_do_not_show_the_gate(serve):
 
 def test_the_log_line_keeps_its_shape(serve, log_lines):
     served(serve, FakeScorer([-9.0, -9.0])).ground()
-    line = "ground status=none reason=below_gate gate=answerability low=False ids=-"
+    line = "ground status=none reason=below_gate gate=answerability scope=- low=False ids=-"
     assert line in log_lines()  # the reply stays below_gate; only the log names the gate
 
 

@@ -100,15 +100,36 @@ class Answerability:
         self.min_logit = float(self.min_logit)
 
 
+# The typed scope guard's rules and default actions. A rule's name is also its note, its log token
+# and its key in capabilities.scope_hits. refuse: none; flag: found, the note, low_confidence true.
+SCOPE_ACTIONS = {
+    "other_bank": "refuse",
+    "unknown_product": "refuse",
+    "own_account": "flag",
+    "qualifier_unattested": "flag",
+    "year": "flag",
+}
+
+
 @dataclass
 class Scope:
-    """The typed scope guard (provider/scope.py): off by default, one switch per rule."""
+    """The typed scope guard (provider/scope.py): on by default; a rule refuses, flags or is off."""
 
-    enabled: bool = False
-    banks: bool = True
-    own_account: bool = True
-    catalogue: bool = True
-    qualifiers: bool = True
+    enabled: bool = True
+    actions: dict[str, str] = field(default_factory=dict)  # merged over SCOPE_ACTIONS
+
+    def __post_init__(self):
+        if not isinstance(self.enabled, bool):
+            raise ValueError("provider.scope.enabled must be true or false")
+        given = self.actions if self.actions is not None else {}
+        if (
+            not isinstance(given, dict)
+            or not set(given) <= set(SCOPE_ACTIONS)
+            or not set(given.values()) <= {"refuse", "flag", "off"}
+        ):
+            rules = ", ".join(SCOPE_ACTIONS)
+            raise ValueError(f"provider.scope.actions: rules {rules}; actions refuse, flag, off")
+        self.actions = SCOPE_ACTIONS | given
 
 
 @dataclass

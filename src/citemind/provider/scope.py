@@ -1,11 +1,18 @@
-"""A typed scope guard: four query-time rules, no model. Each fails open and names itself.
+"""A typed scope guard: five query-time rules, no model. Each fails open and names itself.
 
-banks         another bank is named: none, reason out_of_scope
-own_account   the caller's own account state is asked: found, with the note own_account
-catalogue     a tier or segment word beside a product noun that no served document uses (Platinum
-              card, Junior ISA, student account): none, below_gate
-qualifiers    a currency, year, segment or channel in the query that a span and its document lack:
-              the span is dropped; if none remain, none, below_gate
+other_bank            another bank is named; refuse: none, reason out_of_scope
+unknown_product       a tier or segment word beside a product noun that no served document uses
+                      (Platinum card, Junior ISA, student account); refuse: none, below_gate
+own_account           the caller's own account state is asked; refuse: none, out_of_scope
+qualifier_unattested  a currency, segment or channel in the query that a span and its document lack
+year                  a year, last year or next year that a span and its document lack; a past
+                      request (as_of, include_superseded) also accepts the as_of year, any edition's
+                      year and last year
+
+Each rule's action (config provider.scope.actions) is refuse, flag or off. flag keeps every span
+and returns found with the rule as a note; ground() then sets low_confidence true. For the two
+qualifier rules, flag fires only when no kept span attests the words, attested spans go first, and
+refuse drops the unattested spans (none, below_gate, when none remain).
 
 A word outside the closed lists here never blocks a question.
 """
@@ -15,7 +22,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from citemind.config import Scope
+from citemind.config import SCOPE_ACTIONS, Scope
 from citemind.provider.server.ground import Hit
 from citemind.provider.spans import Span
 
@@ -39,8 +46,21 @@ _OWN = re.compile(
 )
 _HOW_TO = re.compile(r"^\s*(?:how (?:do|can|to|would)|where (?:do|can)|what (?:do|should) i)\b")
 _WORD = re.compile(r"[a-z][a-z-]*")
-# A year is not an amount: no currency sign, point or comma before it, no digit or comma after.
-_YEAR = re.compile(r"(?<![\d£$€.,])((?:19|20)\d\d)(?![\d,])")
+# A year is not an amount: no currency sign or code, point or comma before it, no digit, comma
+# or currency word after.
+_YEAR = re.compile(
+    r"(?<![\d£$€.,])(?<![£$€] )(?<!gbp )(?<!usd )(?<!eur )((?:19|20)\d\d)(?![\d,])"
+    r"(?!\s*(?:pounds?|quid|gbp|euros?|eur|dollars?|usd|%|k\b|p\b))",
+    re.I,
+)
+_YEARISH = ("year:", "time:")  # the year rule's share of what a query states
+REASONS = {
+    "other_bank": "out_of_scope",
+    "unknown_product": "below_gate",
+    "own_account": "out_of_scope",
+    "qualifier_unattested": "below_gate",
+    "year": "below_gate",
+}
 # slot -> group -> pattern. A group is attested by any of its words (euro, euros, EUR, the sign).
 SLOTS: dict[str, dict[str, str]] = {
     "currency": {
@@ -78,13 +98,15 @@ _GROUPS = {
 
 @dataclass(frozen=True)
 class Verdict:
-    """reason is None when the question may go on. kept and notes: what ground() goes on with."""
+    """reason is None when the question may go on. kept and notes: what ground() goes on with.
+    hits: every rule that refused, flagged or dropped a span, for the log and the counters."""
 
     reason: str | None = None
     rule: str | None = None
     kept: list[Hit] = field(default_factory=list)
     dropped: list[Hit] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    hits: list[str] = field(default_factory=list)
 
 
 def _singular(noun: str) -> str:
@@ -146,26 +168,56 @@ class ScopeIndex:
             self._views[labels] = named, vocabulary, attested
         return self._views[labels]
 
-    def check(self, query: str, kept: list[Hit], labels: frozenset | None = None) -> Verdict:
+    def check(
+        self,
+        query: str,
+        kept: list[Hit],
+        labels: frozenset | None = None,
+        as_of: str | None = None,
+        past: bool = False,
+    ) -> Verdict:
         low = query.lower()
         named, vocabulary, attested = self._view(labels)
-        # a bank a visible document names is not "another bank"
-        other = any(m not in named for m in self.banks.findall(low))
-        if self.cfg.banks and other and not _SWITCH.search(low):
-            return Verdict("out_of_scope", "banks", kept)
-        if self.cfg.catalogue and self._unknown_product(low, vocabulary):
-            return Verdict("below_gate", "catalogue", kept)
-        notes = ["own_account"] if self.cfg.own_account and _own_account(low) else []
-        if not self.cfg.qualifiers:
-            return Verdict(kept=kept, notes=notes)
+        plain = {  # rules on the query alone
+            # a bank a visible document names is not "another bank"
+            "other_bank": any(m not in named for m in self.banks.findall(low))
+            and not _SWITCH.search(low),
+            "unknown_product": self._unknown_product(low, vocabulary),
+            "own_account": _own_account(low),
+        }
         asked = _attests(query)
-        if not asked:
-            return Verdict(kept=kept, notes=notes)
-        good = [h for h in kept if asked <= self._stated(h, attested)]
-        bad = [h for h in kept if h not in good]
-        if not good:
-            return Verdict("below_gate", "qualifiers", [], bad)
-        return Verdict(kept=good, dropped=bad, notes=notes)
+        old: set[str] = set()  # a past request asks about old editions: their years attest all
+        if past:
+            old = {a for got in attested.values() for a in got if a.startswith("year:")}
+            old |= {"time:last_year"} | ({f"year:{as_of[:4]}"} if as_of else set())
+        wanted = {
+            "qualifier_unattested": {a for a in asked if not a.startswith(_YEARISH)},
+            "year": {a for a in asked if a.startswith(_YEARISH)} - old,
+        }
+        kept, dropped, notes, hits = list(kept), [], [], []
+        for rule in SCOPE_ACTIONS:
+            action = self.cfg.actions[rule]
+            if action == "off":
+                continue
+            if rule in plain:
+                if not plain[rule]:
+                    continue
+                good, bad = kept, []
+            else:
+                good = [h for h in kept if wanted[rule] <= self._stated(h, attested)]
+                bad = [h for h in kept if h not in good]
+                if not bad or (action == "flag" and good):
+                    kept = good + bad  # attested evidence first
+                    continue
+            hits.append(rule)
+            if action == "flag":
+                notes.append(rule)
+                kept = good + bad
+            elif rule in plain or not good:
+                return Verdict(REASONS[rule], rule, [] if bad else kept, dropped + bad, hits=hits)
+            else:
+                kept, dropped = good, dropped + bad
+        return Verdict(kept=kept, dropped=dropped, notes=notes, hits=hits)
 
     @staticmethod
     def _unknown_product(low: str, vocabulary: set) -> bool:

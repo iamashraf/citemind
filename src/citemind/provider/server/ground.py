@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from citemind.config import Provider
 from citemind.provider.server import rails
-from citemind.provider.server.contract import GroundRequest, provider_info
+from citemind.provider.server.contract import GroundRequest, count_scope, provider_info
 from citemind.provider.spans import evidence_sha256, in_view, normalise
 
 if TYPE_CHECKING:
@@ -139,7 +139,8 @@ def _ground(
     The host treats refused as a plain decline.
 
     Raises when the retriever or the gate fails: the caller turns that into a 503, never a decline.
-    by["gate"] names which gate refused (dense, scope_<rule> or answerability), for the log only.
+    by["gate"] names which gate refused (dense, scope_<rule> or answerability), for the log only;
+    by["scope"] lists every scope rule that refused, flagged or dropped a span.
     """
     by = {} if by is None else by
     if gate and request.past:  # the gate never trained on old editions: dense score only (logged)
@@ -183,12 +184,15 @@ def _ground(
     notes: list[str] = []
     guard = retriever.past_scope if request.past else retriever.scope
     if guard:  # the typed guard: no model, set lookups and regex scans
-        verdict = guard.check(request.query, kept, request.labels)
+        verdict = guard.check(request.query, kept, request.labels, request.as_of, request.past)
+        by["scope"] = verdict.hits
+        count_scope(verdict.hits)
         if verdict.reason:
             by["gate"] = f"scope_{verdict.rule}"
             return _none(retriever, cfg, verdict.reason)
-        kept, notes = verdict.kept, verdict.notes
+        kept, notes = verdict.kept, list(verdict.notes)
         hits = kept  # the gate scores only what the scope rules kept
+    flagged = bool(notes)  # a scope rule flagged the reply: notes holds only its rules here
     if gate:  # scored outside any retriever state; a scorer error propagates and becomes a 503
         try:
             answerable = gate.passes(request.query, hits[:GATE_SPANS], deadline_at - clock())
@@ -218,6 +222,8 @@ def _ground(
     low = cfg.low_confidence_score
     if low is not None:  # score-gated: an explicit boolean on every found reply, never absent
         extra["low_confidence"] = evidence[0]["score"] < low
+    if flagged:  # a flag is never a confident answer, score-gated or not
+        extra["low_confidence"] = True
     return _reply(retriever, cfg, "found", evidence=evidence, **extra)
 
 
@@ -241,10 +247,11 @@ def ground(
     by: dict = {}
     reply = _ground(retriever, request, cfg, deadline_at, clock, gate, by)
     log.info(
-        "ground status=%s reason=%s gate=%s low=%s ids=%s%s",
+        "ground status=%s reason=%s gate=%s scope=%s low=%s ids=%s%s",
         reply["status"],
         reply.get("reason", "-"),
         by.get("gate", "-"),
+        ",".join(by.get("scope", ())) or "-",  # rule names only, never the query
         bool(reply.get("low_confidence")),
         ",".join(e["id"] for e in reply.get("evidence", [])) or "-",
         _past(request, reply),

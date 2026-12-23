@@ -1,12 +1,11 @@
-"""The typed scope guard: four rules, each switchable, each failing open."""
+"""The typed scope guard: five rules, each refusing, flagging or off, each failing open."""
 
 import re
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from citemind.config import Scope
+from citemind.config import SCOPE_ACTIONS, Scope
 from citemind.provider import scope
 from citemind.provider.scope import ScopeIndex
 from citemind.provider.spans import Span
@@ -14,6 +13,7 @@ from citemind.provider.spans import Span
 from .conftest import hit
 
 ON = Scope(enabled=True)
+STRICT = Scope(actions=dict.fromkeys(SCOPE_ACTIONS, "refuse"))  # the old drop-and-refuse rules
 
 
 def span(doc_id, text, effective_date="2026-01-01", title="Card fees"):
@@ -56,7 +56,7 @@ def check(index, query, hits=()):
 )
 def test_other_bank_is_out_of_scope(index, query, refused):
     verdict = check(index, query, [hit(1)])
-    assert (verdict.rule == "banks") is refused
+    assert (verdict.rule == "other_bank") is refused
     assert verdict.reason == ("out_of_scope" if refused else None)
 
 
@@ -71,10 +71,11 @@ def test_other_bank_is_out_of_scope(index, query, refused):
         ("What is the balance transfer fee?", False),
     ],
 )
-def test_own_account_state_is_noted_not_refused(index, query, noted):
+def test_own_account_state_is_flagged_not_refused(index, query, noted):
     verdict = check(index, query, [hit(1)])
     assert verdict.reason is None and verdict.kept == [hit(1)]
     assert verdict.notes == (["own_account"] if noted else [])
+    assert verdict.hits == verdict.notes
 
 
 @pytest.mark.parametrize(
@@ -93,7 +94,7 @@ def test_own_account_state_is_noted_not_refused(index, query, noted):
 )
 def test_product_the_catalogue_lacks_is_below_gate(index, query, refused):
     verdict = check(index, query, [hit(1)])
-    assert (verdict.rule == "catalogue") is refused
+    assert (verdict.rule == "unknown_product") is refused
     assert verdict.reason == ("below_gate" if refused else None)
 
 
@@ -126,18 +127,31 @@ def doc_hit(n, doc, **kw):
         ("fee in bitcoin", "cards/fees", True),  # unknown vocabulary
     ],
 )
-def test_a_qualifier_must_be_attested_by_the_span_or_its_document(index, query, doc, kept):
-    verdict = check(index, query, [doc_hit(1, doc)])
-    assert (verdict.kept != []) is kept
-    assert verdict.dropped == ([] if kept else [doc_hit(1, doc)])
-    assert verdict.reason == (None if kept else "below_gate")
-    assert verdict.rule == (None if kept else "qualifiers")
+def test_a_qualifier_must_be_attested_by_the_span_or_its_document(query, doc, kept):
+    rule = "year" if re.search(r"year|20\d\d", query) else "qualifier_unattested"
+    strict = check(ScopeIndex.build(DOCS, STRICT), query, [doc_hit(1, doc)])
+    assert (strict.kept != []) is kept
+    assert strict.dropped == ([] if kept else [doc_hit(1, doc)])
+    assert strict.reason == (None if kept else "below_gate")
+    assert strict.rule == (None if kept else rule)
+    flag = check(ScopeIndex.build(DOCS, ON), query, [doc_hit(1, doc)])  # the default flags
+    assert flag.reason is None and flag.kept == [doc_hit(1, doc)] and flag.dropped == []
+    assert flag.notes == flag.hits == ([] if kept else [rule])
 
 
-def test_qualifier_drops_only_the_unattested_spans(index):
+def test_refuse_drops_only_the_unattested_spans():
     a, b = doc_hit(1, "cards/fees"), doc_hit(2, "cards/abroad")
-    verdict = check(index, "fee in euros", [b, a])
+    verdict = check(ScopeIndex.build(DOCS, STRICT), "fee in euros", [b, a])
     assert verdict.kept == [a] and verdict.dropped == [b] and verdict.reason is None
+    assert verdict.hits == ["qualifier_unattested"]
+
+
+def test_flag_keeps_every_span_attested_first_and_flags_only_when_none_attests(index):
+    a, b = doc_hit(1, "cards/fees"), doc_hit(2, "cards/abroad")
+    some = check(index, "fee in euros", [b, a])
+    assert some.kept == [a, b] and some.notes == [] and some.hits == []
+    none = check(index, "fee in euros", [b])
+    assert none.kept == [b] and none.notes == ["qualifier_unattested"] and none.reason is None
 
 
 def test_a_span_that_states_the_qualifier_is_enough_without_its_document(index):
@@ -145,25 +159,53 @@ def test_a_span_that_states_the_qualifier_is_enough_without_its_document(index):
     assert check(index, "fee in euros", [own]).kept == [own]
 
 
-@pytest.mark.parametrize("rule", ["banks", "own_account", "catalogue", "qualifiers"])
-def test_each_rule_has_its_own_switch(rule):
-    cases = {
-        "banks": ("rate at HSBC", "out_of_scope"),
-        "catalogue": ("a Platinum card", "below_gate"),
-        "qualifiers": ("fee in 2027", "below_gate"),
-        "own_account": ("what is my balance", None),
+CASES = {
+    "other_bank": ("rate at HSBC", "out_of_scope"),
+    "unknown_product": ("a Platinum card", "below_gate"),
+    "own_account": ("what is my balance", "out_of_scope"),
+    "qualifier_unattested": ("fee in US dollars", "below_gate"),
+    "year": ("fee in 2027", "below_gate"),
+}
+
+
+def test_the_defaults_refuse_other_banks_and_unknown_products_and_flag_the_rest():
+    assert Scope().enabled is True
+    assert Scope().actions == {
+        "other_bank": "refuse",
+        "unknown_product": "refuse",
+        "own_account": "flag",
+        "qualifier_unattested": "flag",
+        "year": "flag",
     }
-    query, reason = cases[rule]
-    on = check(ScopeIndex.build(DOCS, ON), query, [doc_hit(1, "cards/fees")])
-    off = check(
-        ScopeIndex.build(DOCS, replace(ON, **{rule: False})), query, [doc_hit(1, "cards/fees")]
-    )
-    assert on.reason == reason and off.reason is None and off.kept == [doc_hit(1, "cards/fees")]
-    assert (off.notes == []) and (on.notes == [] if rule != "own_account" else on.notes != [])
+    assert set(CASES) == set(SCOPE_ACTIONS)
+
+
+@pytest.mark.parametrize("rule", list(CASES))
+@pytest.mark.parametrize("action", ["refuse", "flag", "off"])
+def test_each_rule_refuses_flags_or_is_off(rule, action):
+    query, reason = CASES[rule]
+    h = doc_hit(1, "cards/fees")
+    cfg = Scope(actions=dict.fromkeys(SCOPE_ACTIONS, "off") | {rule: action})
+    verdict = check(ScopeIndex.build(DOCS, cfg), query, [h])
+    assert verdict.hits == ([] if action == "off" else [rule])
+    assert verdict.reason == (reason if action == "refuse" else None)
+    assert verdict.rule == (rule if action == "refuse" else None)
+    assert verdict.notes == ([rule] if action == "flag" else [])
+    if action != "refuse":
+        assert verdict.kept == [h]
+
+
+def test_an_override_keeps_the_other_defaults_and_a_bad_one_fails_at_load():
+    assert Scope(actions={"year": "refuse"}).actions["qualifier_unattested"] == "flag"
+    for bad in ({"years": "flag"}, {"year": "drop"}, ["year"]):
+        with pytest.raises(ValueError, match=r"provider\.scope"):
+            Scope(actions=bad)
+    with pytest.raises(ValueError, match=r"provider\.scope\.enabled"):
+        Scope(enabled="yes")
 
 
 def test_disabled_scope_builds_nothing():
-    assert ScopeIndex.build(DOCS, Scope()) is None
+    assert ScopeIndex.build(DOCS, Scope(enabled=False)) is None
 
 
 def test_the_gazetteer_is_lowercase_and_never_names_the_bank_itself():
@@ -213,15 +255,47 @@ def test_a_hidden_document_does_not_change_the_reply():
         ("What fee applies to card payments in euros?", "A €25 fee applies to card payments."),
         ("What fee applies to card payments in dollars?", "A $5 fee applies."),
         ("Can I withdraw £2000 in cash in one day?", "You can withdraw cash."),
+        ("Can I withdraw £ 2000 in one day?", "You can withdraw cash."),
+        ("Can I send 2000 pounds abroad?", "You can send money abroad."),
+        ("Can I send GBP 2000 abroad?", "You can send money abroad."),
+        ("Can I send 2000 GBP abroad?", "You can send money abroad."),
+        ("Can I send 2025 euros?", "Payments in euros are fine."),  # ambiguous: fail open
+        ("Can I pay €2025 by card?", "Card payments in euros are fine."),
+        ("Can I withdraw £2,000?", "You can withdraw cash."),
         ("Are there minor charges for a direct debit?", "A direct debit is free."),
     ],
 )
-def test_qualifiers_do_not_drop_a_good_span(query, text):
+def test_an_amount_is_not_a_year(query, text):
     own = hit(1, document_id="d/x", text=text)
-    assert check(ScopeIndex.build([], ON), query, [own]).kept == [own]
+    verdict = check(ScopeIndex.build([], STRICT), query, [own])
+    assert verdict.kept == [own] and verdict.hits == []
 
 
 def test_a_real_year_still_needs_attesting():
     own = hit(1, document_id="d/x", text="Rates are set.")
-    assert check(ScopeIndex.build([], ON), "rates in 2027", [own]).reason == "below_gate"
-    assert check(ScopeIndex.build([], ON), "rates for under 18", [own]).reason == "below_gate"
+    assert check(ScopeIndex.build([], STRICT), "rates in 2027", [own]).reason == "below_gate"
+    assert check(ScopeIndex.build([], STRICT), "rates for under 18", [own]).reason == "below_gate"
+    assert check(ScopeIndex.build([], ON), "rates in 2027", [own]).notes == ["year"]
+
+
+OLD = span("cards/fees-2025", "The late fee was 15 pounds.", "2025-01-01")
+NEW = span("cards/fees-2026", "The late fee is 12 pounds.", "2026-01-01")
+
+
+@pytest.mark.parametrize(
+    ("query", "as_of"), [("late fee in 2025", None), ("late fee last year", None)]
+)
+def test_a_past_request_is_not_held_to_the_year_of_the_edition_it_returned(query, as_of):
+    index = ScopeIndex.build([OLD, NEW], STRICT)
+    h = doc_hit(1, "cards/fees-2026")  # a current edition that does not state 2025
+    assert index.check(query, [h], past=True, as_of=as_of).hits == []
+    assert index.check(query, [h]).rule == "year"  # the same question without a past view
+
+
+def test_the_as_of_year_counts_and_a_year_no_edition_holds_still_flags():
+    index = ScopeIndex.build([NEW], STRICT)
+    h = doc_hit(1, "cards/fees-2026")
+    assert index.check("late fee in 2024", [h], past=True, as_of="2024-06-01").hits == []
+    assert index.check("late fee in 2023", [h], past=True, as_of="2024-06-01").rule == "year"
+    flag = ScopeIndex.build([NEW], ON).check("late fee in 2023", [h], past=True)
+    assert flag.reason is None and flag.notes == ["year"]

@@ -5,6 +5,7 @@
   uv run python evals/run_eval.py --data evals/data/fresh3.jsonl   fresh3, writes <date>-fresh3.json
   uv run python evals/run_eval.py --serve    start the provider and wait, for promptfoo
   uv run python evals/run_eval.py --answerability   also load provider.answerability (needs Ollama)
+  uv run python evals/run_eval.py --no-scope   switch the typed scope guard off (a baseline run)
 
 Reads the thresholds from config.yaml and changes none. Writes evals/results/<date>.json.
 
@@ -33,7 +34,7 @@ import numpy as np
 from build_dataset import NEAR_DUPLICATE, tokens
 from fake_embedder import FakeEmbedder
 
-from citemind.config import DEFAULT_PATH, load_config
+from citemind.config import DEFAULT_PATH, Scope, load_config
 from citemind.llm import OllamaClient
 from citemind.provider.answerability import load_gate
 from citemind.provider.server import http
@@ -56,13 +57,22 @@ def span_key(evidence_id: str) -> str:
     return f"{doc}#s{n}"
 
 
-def start(fake: bool, port: int = 0, corpus: Path | None = None, answerability: bool = False):
+def start(
+    fake: bool,
+    port: int = 0,
+    corpus: Path | None = None,
+    answerability: bool = False,
+    scope: bool = True,
+):
     """The provider on loopback; returns (server, config).
 
     The answerability gate is off unless asked for, so a plain run stays the dense-only baseline.
+    The scope guard runs as configured (on by default) unless scope is False.
     """
     cfg = load_config(DEFAULT_PATH)
     p = replace(cfg.provider, port=port)
+    if not scope:
+        p = replace(p, scope=Scope(enabled=False))
     if not answerability:
         p = replace(p, answerability=None)
     embedder = FakeEmbedder() if fake else OllamaClient(cfg.rag.embedding_model)
@@ -98,6 +108,7 @@ def score(row: dict, reply: dict, ms: float) -> dict:
         "id": row["id"], "kind": row["kind"], "source": row["source"],
         "subtype": row.get("subtype"), "ms": ms,
         "http": reply["http"], "status": reply.get("status"), "reason": reply.get("reason"),
+        "notes": reply.get("notes", []),
         "found": found, "low_confidence": low,
         "outcome": ("low_confidence" if low else "confident_found") if found else "none",
         "top_score": reply["evidence"][0]["score"] if found else None,
@@ -207,10 +218,13 @@ def main() -> None:
     ap.add_argument("--answerability", action="store_true", help="load the configured gate")
     ap.add_argument("--generated", type=Path, default=GENERATED, help="the build's questions.json")
     ap.add_argument("--data", type=Path, default=HERE / "data" / "questions.jsonl")
+    ap.add_argument("--no-scope", action="store_true", help="switch the typed scope guard off")
     args = ap.parse_args()
     if args.answerability and (args.fake or not load_config(DEFAULT_PATH).provider.answerability):
         ap.error("--answerability needs provider.answerability in config.yaml and no --fake")
-    server, p = start(args.fake, args.serve or 0, answerability=args.answerability)
+    server, p = start(
+        args.fake, args.serve or 0, answerability=args.answerability, scope=not args.no_scope
+    )
     if args.serve:
         print(f"serving on http://127.0.0.1:{server.server_port} token={TOKEN} (ctrl-c to stop)")
         threading.Event().wait()
@@ -230,6 +244,7 @@ def main() -> None:
         "date": date.today().isoformat(), "embedder": "fake" if args.fake else "nomic-embed-text",
         "min_score": p.min_score, "low_confidence_score": p.low_confidence_score,
         "min_logit": p.answerability.min_logit if p.answerability else None,
+        "scope": p.scope.actions if p.scope.enabled else None,
         "note": (
             "every row is in-sample for the gate (it trained on all corpus documents); "
             "min_score and low_confidence_score are in-sample on the tune rows"
@@ -239,6 +254,7 @@ def main() -> None:
         "generated_overlap": made, "groups": groups, "questions": scored,
     }  # fmt: skip
     tag = "-fake" if args.fake else "-answerability" if args.answerability else ""
+    tag += "-noscope" if args.no_scope else ""
     stem = "" if args.data.stem == "questions" else f"-{args.data.stem}"
     out = HERE / "results" / f"{result['date']}{stem}{tag}.json"
     out.parent.mkdir(exist_ok=True)
