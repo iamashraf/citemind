@@ -91,6 +91,7 @@ def test_capabilities_publish_ingest_and_follow_the_index(ingest, put_body):
     assert caps["limits"]["document_id_pattern"] and "readme" in caps["limits"]["reserved_ids"]
     assert caps["ingest_labels"] == ["public", "verified"] and caps["limits"]["max_documents"]
     assert caps["limits"]["max_total_spans"] == 20_000
+    assert caps["limits"]["max_tombstones"] == 10 * caps["limits"]["max_documents"]
     status, _, state = put(server, "fees", put_body)
     assert status == 200 and state["state"] == "indexed"
     after = server.client.request("GET", "/v1/capabilities")[2]
