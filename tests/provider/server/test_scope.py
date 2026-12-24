@@ -430,3 +430,13 @@ def test_the_as_of_year_counts_and_a_year_no_edition_holds_still_flags():
     assert index.check("late fee in 2023", [h], past=True, as_of="2024-06-01").rule == "year"
     flag = ScopeIndex.build([NEW], ON).check("late fee in 2023", [h], past=True)
     assert flag.reason is None and flag.notes == ["year"]
+
+
+def test_view_survives_a_concurrent_cache_clear(index):
+    class ClearsAfterStore(dict):  # another thread's clear() lands between store and return
+        def __setitem__(self, key, value):
+            super().__setitem__(key, value)
+            self.clear()
+
+    index._views = ClearsAfterStore()
+    assert index._view(frozenset({"public"}))[0]
