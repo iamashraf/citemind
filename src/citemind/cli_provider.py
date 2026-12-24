@@ -11,9 +11,10 @@ import typer
 from citemind.config import DEFAULT_PATH, load_config
 from citemind.llm import Embedder, OllamaClient
 from citemind.provider.answerability import load_gate
+from citemind.provider import purge_ledger
 from citemind.provider.server import auth, http
 from citemind.provider.server.retriever import SnapshotRetriever
-from citemind.provider.snapshot import build_snapshot, embed_texts
+from citemind.provider.snapshot import NO_VECTORS, build_snapshot, derive, embed_texts
 from citemind.provider.store import DocumentStore
 from citemind.provider.vector_cache import CachedEmbedder
 
@@ -64,6 +65,10 @@ def provider(
             snapshot = build_snapshot(
                 Path(cfg.corpus.path), builder, lim.max_total_spans, lim.max_total_vectors
             )
+            if p.ingest_dir:  # a purged seeded id must stay hidden when ingest is turned off
+                purged = frozenset(purge_ledger.load(Path(p.ingest_dir)))
+                if purged & {s.doc_id for s in snapshot.spans}:
+                    snapshot = derive(snapshot, purged, [], NO_VECTORS, cfg.rag.embedding_model)
         if cached:
             cached.save(embed_texts(snapshot.spans))  # only live spans stay
         if gate:

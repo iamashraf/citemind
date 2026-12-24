@@ -10,6 +10,7 @@ from citemind.provider.ingest_record import (
     DOC_ID_PATTERN,
     MAX_LABELS,
     RESERVED,
+    TOMBSTONES_PER_DOCUMENT,
     max_body_bytes,
     max_spans,
 )
@@ -180,6 +181,7 @@ def capabilities(
             "max_ingest_body_bytes": max_body_bytes(lim.max_document_bytes),
             "max_spans_per_document": max_spans(lim.max_document_bytes),
             "max_total_spans": lim.max_total_spans,
+            "max_tombstones": TOMBSTONES_PER_DOCUMENT * lim.max_documents,
             "document_id_pattern": DOC_ID_PATTERN,
             "reserved_ids": list(RESERVED),
         }

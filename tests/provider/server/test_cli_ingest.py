@@ -5,7 +5,9 @@ from pathlib import Path
 import yaml
 from typer.testing import CliRunner
 
+from citemind import cli_provider
 from citemind.cli import app
+from citemind.provider import purge_ledger
 from citemind.provider.server import http
 
 
@@ -80,3 +82,18 @@ def test_a_purge_token_file_is_a_third_token_and_needs_ingest(tmp_path, monkeypa
     assert same.exit_code == 1 and "must differ" in same.output
     alone = run(tmp_path, monkeypatch, embedder, purge_token_file=str(tmp_path / "purge"))
     assert alone.exit_code == 1 and "needs ingest" in alone.output
+
+
+def test_read_only_mode_does_not_serve_ids_in_a_purge_ledger(tmp_path, monkeypatch, embedder):
+    doc = "---\naudience: public\neffective_date: 2026-01-01\n---\n# {}\n\nBody.\n"
+    for name in ("a", "b"):
+        (tmp_path / "corpus").mkdir(exist_ok=True)
+        (tmp_path / "corpus" / f"{name}.md").write_text(doc.format(name.upper()))
+    purge_ledger.save(tmp_path / "store", {"a": {"id": "a"}})  # beside the dir, as ingest writes it
+    seen = []
+    real = cli_provider.SnapshotRetriever
+    monkeypatch.setattr(
+        cli_provider, "SnapshotRetriever", lambda snap, *a: seen.append(snap) or real(snap, *a)
+    )
+    run(tmp_path, monkeypatch, embedder, ingest_dir=str(tmp_path / "store"), answerability=None)
+    assert {s.doc_id for s in seen[0].spans} == {"b"}
