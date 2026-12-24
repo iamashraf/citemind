@@ -123,7 +123,7 @@ def _dry(req: dict, doc_id: str, state: str, counts: dict, editions: list[str]) 
     return {
         "purge_request_id": req["purge_request_id"], "id": doc_id, "state": state,
         "artifacts": [{"store": s, "count": counts[s]} for s in ledger.STORES[:4]],
-        "editions": editions, "caches": [{"store": "cache", "count": counts["cache"]}],
+        "editions": editions, "caches": [{"store": "query_cache", "count": counts["cache"]}],
         "backup_retention_days": 0,
     }  # fmt: skip
 
@@ -153,7 +153,9 @@ def _finish(store: DocumentStore, purges: dict, rec: dict) -> None:
     if store._manifest.get(doc_id, {}).get("purge_id") != rec["purge_id"]:
 
         def edit(m: dict, version: str) -> None:
-            rec["index_version"] = version  # another write may have landed since the journal
+            if rec["index_version"] != version:  # another write landed since the journal
+                rec["index_version"] = version
+                _save(store, purges)  # before the rename, so a kill cannot leave the old one
             m[doc_id] = tombstone(m.get(doc_id), rec)
 
         store._commit(edit, {doc_id})
@@ -190,10 +192,12 @@ def run(store: DocumentStore, doc_id: str, req: dict) -> tuple[dict, dict, str]:
         try:  # new, or pending and never committed: check it again, whatever was checked before
             unchecked = _check(store, doc_id, req)
         except Rejected:
-            if rec:  # the purge can no longer happen as journaled
+            if rec and not req["dry_run"]:  # the purge can no longer happen as journaled
                 purges.pop(rec["id"])
                 _save(store, purges)
             raise
+        if rec and rec["purge_request_id"] != req["purge_request_id"]:  # pending, see above
+            raise Rejected(409, "purge_conflict")  # a pending purge is its own request's to finish
         entry = store._manifest.get(doc_id)
         counts = _counts(store, doc_id, entry)
         seen = counts | {"sha_unchecked": unchecked}

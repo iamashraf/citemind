@@ -104,7 +104,7 @@ def test_a_dry_run_counts_and_changes_nothing(chain, embedder):
     arts = {a["store"]: a["count"] for a in reply["artifacts"]}
     assert arts["index"] >= 1 and arts["text"] == 1 and arts["vectors"] >= arts["index"]
     assert arts["derived"] == arts["vectors"] - arts["index"]
-    assert reply["caches"] == [{"store": "cache", "count": len(keys_of(store, "runbook-v1"))}]
+    assert reply["caches"] == [{"store": "query_cache", "count": len(keys_of(store, "runbook-v1"))}]
     assert reply["backup_retention_days"] == 0
     assert canary(store, embedder, include_superseded=True)
 
@@ -408,3 +408,51 @@ def kill_at(root, step: str, body: dict) -> None:
         capture_output=True, timeout=60, check=False,
     )  # fmt: skip
     assert done.returncode == 9, done.stderr.decode()[-500:]
+
+
+def test_a_second_request_id_never_completes_a_pending_record(chain):
+    store = chain()
+    store.checkpoint = fail_manifest
+    rejected(lambda: do(store, "runbook-v1", rid="pr-first-0001", approved_by="alice"))
+    store.checkpoint = lambda step: None
+    assert rejected(lambda: do(store, "runbook-v1", rid="pr-second-001", approved_by="bob"))[1] == (
+        "purge_conflict"
+    )
+    pending = purge_ledger.load(store.disk.root)["runbook-v1"]
+    assert (pending["purge_request_id"], pending["approved_by"]) == ("pr-first-0001", "alice")
+    reply, _, result = do(store, "runbook-v1", rid="pr-first-0001", approved_by="alice")
+    assert result == "applied" and reply["purge_request_id"] == "pr-first-0001"
+
+
+def test_a_failed_dry_run_keeps_a_pending_record(chain):
+    store = chain()
+    store.checkpoint = fail_manifest
+    rejected(lambda: do(store, "runbook-v1"))
+    store.checkpoint = lambda step: None
+    bad = "f" * 64
+    dry = {"dry_run": True, "expected_record_sha256": bad}
+    assert rejected(lambda: do(store, "runbook-v1", rid="pr-dry-00001", **dry))[1] == "sha_mismatch"
+    assert "runbook-v1" in purge_ledger.load(store.disk.root)
+
+
+def test_a_kill_after_a_retried_commit_leaves_the_committed_index_version(chain, put_body):
+    store = chain()
+    store.checkpoint = fail_manifest
+    rejected(lambda: do(store, "runbook-v1"))
+    store.checkpoint = lambda step: None
+    store.put("other-doc", put_body(V2.replace("Drain", "Restart")))  # the index version moves on
+
+    def killed(step):
+        if step == "commit":
+            raise SystemExit  # a kill after the manifest rename, before the ledger save
+
+    store.checkpoint = killed
+    with pytest.raises(SystemExit):
+        do(store, "runbook-v1")
+    rec = purge_ledger.load(store.disk.root)["runbook-v1"]
+    assert (
+        rec["index_version"]
+        == json.loads((store.disk.root / "manifest.json").read_text())["runbook-v1"][
+            "withdrawn_index_version"
+        ]
+    )
