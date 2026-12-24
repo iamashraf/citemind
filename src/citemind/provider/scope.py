@@ -209,7 +209,7 @@ class ScopeIndex:
 
     def _view(self, labels: frozenset | None):
         """The facts of every span the labels may see; None sees all."""
-        if labels not in self._views:
+        if (view := self._views.get(labels)) is None:  # no re-read: another thread may clear()
             named, vocabulary, attested = set(), set(), {}
             for ls, (n, v, a) in self._facts.items():
                 if labels is None or ls <= labels:
@@ -219,8 +219,8 @@ class ScopeIndex:
                         attested.setdefault(doc, set()).update(got)
             if len(self._views) > 64:
                 self._views.clear()
-            self._views[labels] = named, vocabulary, attested
-        return self._views[labels]
+            view = self._views[labels] = named, vocabulary, attested
+        return view
 
     def check(
         self,
