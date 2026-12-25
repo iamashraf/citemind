@@ -1,6 +1,8 @@
 # citemind
 
-Local MeMo-style experiment. A small model (the Memory) is LoRA-trained on one public domain novel, then compared against RAG over the same text. Everything runs on a Mac through MLX and Ollama.
+Local MeMo-style experiment and cite provider. A small model (the Memory) is LoRA-trained on the Markdown documents in `corpus.path`, then compared against retrieval over the same documents. Everything runs on a Mac through MLX and Ollama.
+
+The provider serves `/v1/ground`. Retrieval always picks the span it returns, verbatim from the corpus. The Memory model never writes evidence: it is a decline signal, so a comparison with retrieval alone tests what the Memory adds (the decline decision), not a standalone memory answer.
 
 ## Quickstart
 
@@ -11,11 +13,9 @@ uv sync
 uv run pytest
 ```
 
-Get the novel ([Project Gutenberg #9185](https://www.gutenberg.org/ebooks/9185)) and chunk it:
+Put the Markdown documents under `corpus.path` in `config.yaml`, then chunk them:
 
 ```bash
-mkdir -p data/raw
-curl -L https://gutenberg.pglaf.org/cache/epub/9185/pg9185.txt -o data/raw/novel.txt
 uv run citemind prep
 ```
 
@@ -29,7 +29,7 @@ Pull the models once, then index the chunks and ask a question:
 ollama pull gpt-oss:20b
 ollama pull nomic-embed-text
 uv run citemind index
-uv run citemind ask "Who is Thomas Larcher?" --mode rag --trace
+uv run citemind ask "What is the CHAPS fee?" --mode rag --trace
 uv run citemind ui          # http://127.0.0.1:7860
 ```
 
@@ -95,6 +95,19 @@ uv run citemind answerability build --generate --train
   `evals/results/<date>-answerability.json`; a plain run stays the dense-only baseline). Every
   row there is in-sample for the gate at document level, the paraphrase rows included. The run
   also counts eval rows that nearly repeat a question the build generated.
+
+## Timing notes
+
+- `deadline_ms` counts from the moment the server accepts the connection, so the TLS handshake and
+  the body read are inside it. `timings_ms.total` counts from the parsed request, so it is never
+  longer than the time the client measures.
+- A burst from one consumer is never cut at accept: one peer may hold 3/4 of `max_connections`
+  (24 of 32). Requests over `limits.max_concurrency` get `429 busy`. A flood above the cap is cut.
+- The cap is applied at accept, before the TLS handshake. A peer that never authenticates can hold
+  up to 24 sockets for up to 5 s each (`FIRST_READ_S`); before this change the limit was 16. The
+  service listens on loopback with mutual TLS and a bearer token. The cap keeps one peer from
+  using every socket and leaves a quarter for others. It does not stop a local process from
+  tying up its 24 sockets, and it is not an authentication control.
 
 ## Layout
 
