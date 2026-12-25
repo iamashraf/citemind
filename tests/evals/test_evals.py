@@ -42,7 +42,7 @@ def test_dataset_has_20_or_more_paraphrases_per_negative_kind_and_gold_for_answe
         json.loads(line) for line in (EVALS / "data" / "questions.jsonl").read_text().splitlines()
     ]
     para = [r for r in rows if r["source"] == "paraphrase"]
-    # 8 paraphrase near-misses the corpus answers were relabelled answerable (evals/data/CHANGES.md)
+    # 8 paraphrase near-misses the corpus answers were relabelled answerable
     assert sum(r["kind"] == "near_miss" for r in para) >= 20
     assert sum(r["kind"] == "out_of_scope" for r in para) >= 30
     assert all(r["gold_spans"] and r["gold_docs"] for r in rows if r["kind"] == "answerable")

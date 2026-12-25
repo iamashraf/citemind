@@ -1,6 +1,6 @@
 """Hand curation of evals/data/questions.jsonl, applied by build_dataset.build.
 
-Every change is listed in evals/data/CHANGES.md. Rows keep their ids. A rebuild gives the same file.
+Rows keep their ids. A rebuild gives the same file.
 """
 
 from citemind.provider.spans import normalise

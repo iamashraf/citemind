@@ -1,6 +1,6 @@
 # citemind evals
 
-Measures `/v1/ground` on 314 questions: the tune set (answerable, near_miss, out_of_scope) plus hand-written paraphrases (`evals/paraphrases.py`), and on the 596-row `fresh3` set. The held-out set is never read. Label changes to the 314 are in `evals/data/CHANGES.md`. Thresholds come from `config.yaml` and are not tuned here.
+Measures `/v1/ground` on 314 questions: the tune set (answerable, near_miss, out_of_scope) plus hand-written paraphrases (`evals/paraphrases.py`), and on the 596-row `fresh3` set. The held-out set is never read. Thresholds come from `config.yaml` and are not tuned here.
 
 ## What the numbers mean
 
@@ -40,8 +40,7 @@ For a negative row, `confid` is the failure rate and `found` includes `low_confi
 
 ## fresh3 (2026-12-22, same gates, nothing tuned)
 
-`evals/data/fresh3.jsonl` has 596 hand-written rows built from `evals/data/fresh3_src/*.tsv` by `evals/build_fresh3.py`. `evals/data/FREEZE.md` was committed before the first row: no gate or rule is tuned on it. The builder checks each answerable needle, each near_miss absent term and each past_period needle against the corpus. Rows the author was unsure of are in `evals/data/fresh3-unsure.md`.
-
+`evals/data/fresh3.jsonl` has 596 hand-written rows built from `evals/data/fresh3_src/*.tsv` by `evals/build_fresh3.py`. No gate or rule is tuned on it. The builder checks each answerable needle, each near_miss absent term and each past_period needle against the corpus.
 ```
 uv run python evals/build_fresh3.py                              # rebuild fresh3.jsonl from the tables
 uv run python evals/run_eval.py --data evals/data/fresh3.jsonl   # writes results/<date>-fresh3.json
