@@ -2,6 +2,7 @@
 
 [![Python](https://img.shields.io/badge/python-3.14%2B-blue)](pyproject.toml)
 ![Contract](https://img.shields.io/badge/contract-0.6-informational)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 Tests: 1413 passed (`uv run pytest -q`), no GPU needed. A clean clone gives 3 skips: the tests that need `corpus/`.
 
@@ -133,4 +134,6 @@ uv run ruff check src tests
 
 Do not commit `data/`, `corpus/`, keys, tokens, adapters or model weights.
 
-<!-- LICENSE: placeholder, fill in when decided -->
+## License
+
+Apache-2.0, see [LICENSE](LICENSE).
