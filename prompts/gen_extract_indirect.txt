@@ -12,8 +12,8 @@ Step 2, "qa_pairs": write questions and answers from your list of facts.
 
 How to write a fact:
 - One full sentence that can be read alone, with no text beside it.
-- Name the product, account, fee or service the fact is about, with the exact name the document uses. "The fee is £7.77" is not a fact. "The monthly fee for the Orbit Saver account is £7.77" is. The Orbit Saver account is only an illustration: never write about it.
-- The document speaks to "you". Write "a customer" instead. Never write "I", "you", "we" or "our"; say "Synapse Bank" for "we".
+- Name the product, account, fee or service the fact is about, with the exact name the document uses. "The fee is <amount>" is not a fact. "The monthly fee for the <account name> account is <amount>" is. The words in angle brackets are placeholders: never copy one or write about the example.
+- The document speaks to "you". Write "a customer" instead. Never write "I", "you", "we" or "our"; say the company name exactly as the document gives it for "we".
 - If the document gives a version, an edition or an effective date, or says it is superseded, put that in every fact: "In the 2025 edition of the card fees, ...".
 - Keep conditions with the rule they limit. "The fee is waived" is incomplete without who it is waived for.
 - Never mention "the passage", "the document", "the text", "the page" or "the section".

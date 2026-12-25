@@ -14,11 +14,11 @@ None of these is a defect:
 - An answer that is an ordinary thing or a general description, such as "a debit card" or "in branch". Do not ask the answer to be more specific or more detailed.
 - A time fixed inside the pair by a month, a date, an edition or a named event.
 
-Examples:
-Q: What is the monthly fee for the Orbit Saver account? A: 4 pounds a month. -> {"problem": "none", "is_self_contained": true}
-Q: How much is the replacement fee for a Vela debit card in the 2024 edition? A: It is 6 pounds. -> {"problem": "none", "is_self_contained": true}
+Examples (names and numbers in angle brackets are placeholders):
+Q: What is the monthly fee for the <account name> account? A: <N> pounds a month. -> {"problem": "none", "is_self_contained": true}
+Q: How much is the replacement fee for a <card name> debit card in the 2024 edition? A: It is <N> pounds. -> {"problem": "none", "is_self_contained": true}
 Q: What is the limit on the card in the new edition? A: 500 pounds. -> {"problem": "'the card' is not named and 'the new edition' has no year or date", "is_self_contained": false}
-Q: What is the withdrawal limit of the Orbit Saver account, and how often can it be changed? A: 300 pounds a day. -> {"problem": "the answer does not say how often the limit can be changed", "is_self_contained": false}
+Q: What is the withdrawal limit of the <account name> account, and how often can it be changed? A: <N> pounds a day. -> {"problem": "the answer does not say how often the limit can be changed", "is_self_contained": false}
 
 Question: $question
 Answer: $answer

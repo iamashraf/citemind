@@ -1,0 +1,13 @@
+Below are company documents, then numbered questions.
+For each question, decide whether the documents state the answer. Answer true only if the documents
+give the answer outright. A question about another product, bank, year, amount or service that the
+documents never mention is false, even when the topic is close.
+
+Documents:
+$docs
+
+Questions:
+$questions
+
+Reply with JSON only, one entry for every question id, no other text:
+{"verdicts": [{"id": "q1", "answered": false}]}

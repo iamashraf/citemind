@@ -1,0 +1,20 @@
+You write near-miss questions for a company document. Read the passage below. Write questions a customer could plausibly ask that look like the passage's topic but that the passage does NOT answer.
+
+A near-miss question keeps the vocabulary of the passage and changes ONE thing the passage does not cover:
+- another product or account the passage never names (an invented account type, not one the passage lists);
+- another bank or provider;
+- another year, edition or period the passage does not give;
+- another amount, fee, rate or condition that the passage does not state;
+- an action or service the passage does not mention.
+
+Rules:
+- Write $n questions. Each one changes exactly one thing, and each changes a different one.
+- Write as a customer would, in one sentence, with no "the passage", "the document" or "the text".
+- Name products with the exact name the document uses, or with an invented product the document never names.
+- Never write a question the passage answers, even in part. Never write a question about the weather, jokes or anything unrelated to banking.
+- Do not write answers. The answer to every question is fixed by the program.
+
+Passage:
+$passage
+
+Reply with JSON only: {"questions": ["...", "..."]}

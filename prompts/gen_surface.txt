@@ -1,7 +1,7 @@
 Below are verified question and answer pairs about one stretch of a company document. Write entity-surfacing pairs: the question describes a product, fee, account or service through facts about it without naming it, and the answer gives the exact name.
 
 Example:
-Q: Which account has a 4 pound monthly fee, pays interest on balances up to 10,000 pounds and can be opened from age 16? A: The Orbit Saver account, a savings account with a 4 pound monthly fee.
+Q: Which account has a <N> pound monthly fee, pays interest on balances up to <M> pounds and can be opened from age <K>? A: The <account name> account, a savings account with a <N> pound monthly fee.
 
 Rules:
 - Use only facts from the pairs below. Combine several facts about one entity when the pairs allow it, so the description points to one answer.
@@ -10,7 +10,7 @@ Rules:
 - The answer starts with the exact name, then one short clause that confirms it.
 - Write 2 or 3 differently worded questions for the most important entities.
 - Never mention "the passage", "the document", "the text", "the page" or "the section". Name every other product, account or fee in the question in full. Keep every number exactly as written, with its unit.
-- The Orbit Saver account is only an illustration. Never write about it.
+- The example uses placeholders in angle brackets. Never copy a placeholder or write about the example.
 
 Return JSON only, in this shape:
 {"entity_pairs": [{"question": "...", "answer": "..."}]}

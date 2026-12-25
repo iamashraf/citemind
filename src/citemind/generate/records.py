@@ -35,6 +35,7 @@ class QAType(StrEnum):
     ENTITY = "entity"
     CONVERGING_CLUES = "converging_clues"
     PARALLEL_PROPERTY = "parallel_property"
+    DECLINE = "decline"  # a near-miss question the documents do not answer
 
 
 @dataclass

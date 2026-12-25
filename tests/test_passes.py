@@ -7,7 +7,7 @@ from citemind.corpus import Chunk
 from citemind.generate import consolidate, cross, extract, surface, verify
 from citemind.generate.dedupe import dedupe
 from citemind.generate.generator import Generator
-from citemind.generate.records import QA, QAType, figures, is_clean
+from citemind.generate.records import QA, QAType, is_clean
 from fakes import FnLLM
 
 CHUNKS = [
@@ -105,13 +105,11 @@ def test_leak_filter_allows_text_messages(answer, clean):
     assert is_clean("How does Synapse Bank send a code?", answer) is clean
 
 
-def test_extract_prompt_examples_hold_no_corpus_figure():
-    corpus = " ".join(p.read_text() for p in Path("corpus/synapse-docs").rglob("*.md"))
+def test_extract_prompt_examples_use_placeholders_not_a_real_or_invented_figure():
     for name in ("direct", "indirect"):
         prompt = Path(f"prompts/gen_extract_{name}.txt").read_text()
-        assert "Orbit Saver" in prompt and not figures(prompt.split("£", 1)[1][:6]) & figures(
-            corpus
-        )
+        assert "Orbit" not in prompt and "£" not in prompt
+        assert "<account name>" in prompt and "<amount>" in prompt
 
 
 def test_parse_merged_needs_two_valid_distinct_sources():

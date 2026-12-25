@@ -2,13 +2,13 @@ Below are numbered question and answer pairs about one stretch of a company docu
 
 A merge needs a bridge: one product, account, fee or service that two pairs with different answers both tell a fact about. The merged question points at the bridge through the first fact, without naming it, and asks for the second fact.
 
-Good merge:
-1. Q: Which account has a 4 pound monthly fee? A: The Orbit Saver account has a 4 pound monthly fee.
-2. Q: What is the minimum opening age for the Orbit Saver account? A: The minimum opening age for the Orbit Saver account is 16.
-{"bridge": "Orbit Saver account", "from": [1, 2], "question": "What is the minimum opening age for the account with a 4 pound monthly fee?", "answer": "The Orbit Saver account, which has a 4 pound monthly fee, can be opened from age 16."}
+Good merge (names and numbers in angle brackets are placeholders):
+1. Q: Which account has a <N> pound monthly fee? A: The <account name> account has a <N> pound monthly fee.
+2. Q: What is the minimum opening age for the <account name> account? A: The minimum opening age for the <account name> account is <M>.
+{"bridge": "<account name> account", "from": [1, 2], "question": "What is the minimum opening age for the account with a <N> pound monthly fee?", "answer": "The <account name> account, which has a <N> pound monthly fee, can be opened from age <M>."}
 
 Never write these:
-- Two questions joined by "and": "What is the monthly fee of the Orbit Saver account, and what is the Vela card replacement fee?" A merged question asks one thing and has one question word.
+- Two questions joined by "and": "What is the monthly fee of the <account name> account, and what is the <card name> card replacement fee?" A merged question asks one thing and has one question word.
 - A merge of two pairs that have the same answer. They are one fact asked twice, not two facts.
 
 Rules:
@@ -17,7 +17,7 @@ Rules:
 - A few good merges are better than many weak ones. Return an empty list if nothing bridges.
 - A merged pair is read alone. Name every product, account or fee other than the bridge in full. No "it" or "this account" without a name behind it. Never mention "the passage", "the document", "the text", "the page" or "the section".
 - The answer is one sentence that names the bridge.
-- The Orbit Saver account and its fee are only an illustration. Never write about them.
+- The examples use placeholders in angle brackets. Never copy a placeholder or write about the example.
 
 Return JSON only, in this shape:
 {"merged_pairs": [{"bridge": "...", "from": [1, 2], "question": "...", "answer": "..."}]}
