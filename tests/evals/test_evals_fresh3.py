@@ -14,7 +14,7 @@ import curation  # noqa: E402
 import run_eval  # noqa: E402
 
 CORPUS = Path(__file__).parents[2] / "corpus" / "synapse-docs"
-needs_corpus = pytest.mark.skipif(not CORPUS.is_dir(), reason="corpus is not checked out")
+needs_corpus = pytest.mark.skipif(not CORPUS.is_dir(), reason=f"{CORPUS} is absent")
 
 
 def test_wilson_interval_matches_the_textbook_values():

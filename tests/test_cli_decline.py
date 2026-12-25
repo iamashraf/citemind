@@ -14,6 +14,9 @@ def test_decline_command_checks_the_hash_and_writes_the_record(tmp_path, monkeyp
     held = tmp_path / "held.jsonl"
     held.write_text(json.dumps({"question": "Unrelated?"}) + "\n")
     monkeypatch.setattr(cli_decline, "HELD", [held])
+    dev = tmp_path / "dev.jsonl"  # the default dev set is untracked data
+    dev.write_text(json.dumps({"id": "d1", "question": "Is there a Gold card?"}) + "\n")
+    monkeypatch.setattr(cli_decline, "DEV", dev)
     seen = {}
 
     def client(backend, model, num_ctx):

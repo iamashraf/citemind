@@ -177,7 +177,7 @@ def test_a_flagged_reply_keeps_the_contract_shape(serve, query, note):
     assert type(body["low_confidence"]) is bool
 
 
-@pytest.mark.skipif(not CORPUS.is_dir(), reason="the served corpus is not in this checkout")
+@pytest.mark.skipif(not CORPUS.is_dir(), reason=f"{CORPUS} is absent")
 def test_only_a_closed_list_word_can_make_the_guard_refuse_a_benign_question():
     cfg = load_config().provider
     emb = FakeEmbedder()
