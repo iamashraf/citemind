@@ -226,7 +226,7 @@ def test_m4_silent_tls_sockets_are_cut_and_do_not_starve_a_caller(serve, tls, pk
     srv = serve({"tls": tls}, reloader=auth.TlsReloader(tls), max_connections=4)
     stalled = [socket.create_connection(("127.0.0.1", srv.server_port)) for _ in range(4)]
     time.sleep(0.2)
-    assert srv.conns.peers == {"127.0.0.1": 2}  # no ClientHello: two held, two shed at accept
+    assert srv.conns.peers == {"127.0.0.1": 3}  # no ClientHello: three held, one shed at accept
     time.sleep(0.8)  # the held ones are cut by the first-read timer
     assert get(srv, client_context(pki, pki["synapse"]))[0] == 200
     for sock in stalled:

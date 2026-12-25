@@ -5,6 +5,7 @@ Standard library only. No response or log line holds a question, a document or e
 
 import json
 import logging
+import math
 import re
 import sys
 import threading
@@ -26,6 +27,7 @@ from citemind.provider.server.contract import (
 )
 from citemind.provider.server.ground import Gate, Retriever, ground
 from citemind.provider.server.guard import Connections, FirstReadGuard
+from citemind.provider.server.latency import Latency
 from citemind.provider.store import DocumentStore
 
 log = logging.getLogger("citemind.provider")
@@ -38,12 +40,30 @@ ROUTES = {
 }
 
 
+def _timings(received: float, admitted: float, done: float, parts: dict) -> dict:
+    """v0.6 timings_ms: whole milliseconds, floored, with total rounded up so the sum fits it.
+
+    verify is the rest of the work after retrieval and the model. There is no answer cache."""
+    retrieve, model = parts.get("retrieve", 0.0), parts.get("model", 0.0)
+    queue = admitted - received
+    verify = max(0.0, done - admitted - retrieve - model)
+    ms = {
+        "retrieve": int(retrieve * 1000),
+        "queue": int(queue * 1000),
+        "model": int(model * 1000),
+        "verify": int(verify * 1000),
+        "total": math.ceil((done - received) * 1000),
+    }
+    return {"cache": "miss", "timings_ms": ms}
+
+
 class Handler(FirstReadGuard, BaseHTTPRequestHandler):
     timeout = 10  # a stalled client frees its thread
     server_version = "citemind"
     sys_version = ""
     peer_cert: dict
     received: float
+    began: float  # when the request line and headers were parsed: the clock of timings_ms
     request_id: str
     trace: str = "-"
     body_read = False
@@ -125,13 +145,22 @@ class Handler(FirstReadGuard, BaseHTTPRequestHandler):
                 self.close_connection = True  # the unread body must not be parsed as a request
                 return self._fail(413, "too_large", "body")
             return self._fail(400 if field == "body" else 422, "invalid", field)
-        if not self.srv.slots.acquire(blocking=False):
-            return self._fail(503, "overloaded")
+        srv = self.srv
+        if not srv.slots.acquire(blocking=False):  # no queue: a full provider says busy at once
+            srv.latency.shed()
+            return self._fail(429, "busy")
         try:
+            admitted = time.monotonic()
             # deadline_ms is the time left when the host sent it: queue and body read count
             deadline_at = self.received + request.deadline_ms / 1000
-            srv = self.srv
-            reply = ground(srv.retriever, request, srv.cfg, deadline_at, gate=srv.gate)
+            parts: dict = {}
+            reply = ground(srv.retriever, request, srv.cfg, deadline_at, gate=srv.gate, by=parts)
+            done = time.monotonic()
+            srv.latency.record(reply["status"], round((done - self.began) * 1000))
+            if reply.get("reason") == "deadline":
+                srv.latency.deadline_decline()
+            if request.timings:
+                reply = {**reply, **_timings(self.began, admitted, done, parts)}
             return self._send(200, {**reply, "request_id": self.request_id})
         except Exception as err:  # embedder down, bad retriever, any bug: one fixed body
             log.error("ground failed: %s", type(err).__name__)
@@ -188,7 +217,9 @@ class Handler(FirstReadGuard, BaseHTTPRequestHandler):
             case "capabilities":
                 r = self.srv.retriever
                 ingest = self.srv.store is not None
-                caps = capabilities(self.srv.cfg, r.index_version, r.labels, ingest)
+                caps = capabilities(
+                    self.srv.cfg, r.index_version, r.labels, self.srv.latency, ingest
+                )
                 if self.srv.purge_token:  # rev 8: no backups are made, nothing is left to expire
                     caps["supports"]["purge"] = True
                     caps["limits"] |= {"purge_complete_days": 0, "backup_retention_days": 0}
@@ -198,6 +229,7 @@ class Handler(FirstReadGuard, BaseHTTPRequestHandler):
 
     def _handle(self) -> None:
         start = self.received
+        self.began = time.monotonic()
         self.request_id = uuid.uuid4().hex
         self.body_read = False
         match = _TRACEPARENT.fullmatch(self.headers.get("traceparent", ""))
@@ -236,6 +268,7 @@ class _Server(ThreadingHTTPServer):
     write_token: str | None
     purge_token: str | None  # None: purge is not declared
     gate: Gate | None  # None: the answerability gate is off
+    latency: Latency  # rolling latency and shed counts, published in capabilities
 
     def process_request(self, request, client_address) -> None:
         peer = client_address[0]
@@ -285,4 +318,5 @@ def make_server(
     server.purge_token = purge_token or None
     server.conns = Connections(cfg.limits.max_connections)
     server.slots = threading.BoundedSemaphore(cfg.limits.max_concurrency)
+    server.latency = Latency()
     return server

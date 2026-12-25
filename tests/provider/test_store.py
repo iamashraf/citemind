@@ -130,7 +130,7 @@ def test_i4_bad_supersedes_changes_nothing(make_store, put_body, bad):
     [
         ("Bad_Id", None, {}, (422, "invalid", "id")),
         ("index", None, {}, (422, "invalid", "id")),
-        ("a" * 42, None, {}, (422, "invalid", "id")),
+        ("a" * 101, None, {}, (422, "invalid", "id")),
         ("fees", "no title\n\npara\n", {}, (422, "invalid", "text")),
         ("fees", "# T\nno blank line\n", {}, (422, "invalid", "text")),
         ("fees", "---\na: b\n---\n# T\n\np\n", {}, (422, "invalid", "text")),

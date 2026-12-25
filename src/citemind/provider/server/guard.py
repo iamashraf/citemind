@@ -5,14 +5,18 @@ import socket
 import threading
 
 FIRST_READ_S = 5.0  # handshake plus request line and headers, or the socket is cut
-PEER_SHARE = 2  # one peer address may hold at most max_connections // PEER_SHARE sockets
+# One peer address may hold at most 3/4 of max_connections: 24 of the default 32. The only real
+# consumer is one host, so a burst of 3 x max_inflight (plus handshakes in flight) must reach the
+# HTTP layer and get 429 busy; a cut socket reads as a provider failure and trips its breaker.
+# A flood still stops at the cap, and one peer still leaves a quarter of the sockets to others.
+PEER_SHARE = (3, 4)
 
 
 class Connections:
     """Open sockets, in total and per peer address."""
 
     def __init__(self, total: int):
-        self.total, self.per_peer = total, max(1, total // PEER_SHARE)
+        self.total, self.per_peer = total, max(1, total * PEER_SHARE[0] // PEER_SHARE[1])
         self.peers: dict[str, int] = {}
         self._lock = threading.Lock()
 

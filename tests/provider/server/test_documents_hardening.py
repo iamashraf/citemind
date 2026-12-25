@@ -99,7 +99,7 @@ def test_m4_one_peer_cannot_hold_every_connection_slot(serve, monkeypatch):
     srv = serve(max_connections=4)
     held = [socket.create_connection(("127.0.0.1", srv.server_port)) for _ in range(4)]
     time.sleep(0.3)
-    assert srv.conns.peers == {"127.0.0.1": 2}  # the cap is half: two were shed
+    assert srv.conns.peers == {"127.0.0.1": 3}  # the cap is three quarters: one was shed
     assert srv.conns.take("other")  # room is left for other peers
     srv.conns.release("other")
     for sock in held:

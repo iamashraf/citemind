@@ -14,9 +14,10 @@ from citemind.provider.ingest_record import (
     max_body_bytes,
     max_spans,
 )
+from citemind.provider.server.latency import Latency
 from citemind.provider.spans import is_iso_date
 
-CONTRACT = "0.4"
+CONTRACT = "0.6"
 RETRY_MS = 1000
 RETRY_AFTER = {"Retry-After": str(RETRY_MS // 1000)}  # on every 429 and 503
 MAX_LABEL_CHARS = 64
@@ -61,6 +62,7 @@ class GroundRequest:
     max_items: int  # clamped to limits.max_items
     as_of: str | None = None  # UTC date: the editions in force that day (E9)
     include_superseded: bool = False  # current and superseded editions (E11)
+    timings: bool = False  # v0.6: add timings_ms and cache to the reply
 
     @property
     def past(self) -> bool:
@@ -119,6 +121,13 @@ def validate(body: object, limits: Limits) -> GroundRequest:
         raise Invalid("tags")
     if tags:
         raise Unsupported("tags")
+    timings = body.get("timings", False)
+    if type(timings) is not bool:
+        raise Invalid("timings")
+    if (
+        body.get("cache", "bypass") != "bypass"
+    ):  # there is no answer cache: every call does the work
+        raise Invalid("cache")
     return GroundRequest(
         query,
         frozenset(labels),
@@ -126,6 +135,7 @@ def validate(body: object, limits: Limits) -> GroundRequest:
         min(items, limits.max_items),  # clamped, never rejected (S2)
         as_of,
         flag,
+        timings,
     )
 
 
@@ -134,7 +144,11 @@ def provider_info(cfg: Provider) -> dict:
 
 
 def capabilities(
-    cfg: Provider, index_version: str, labels: frozenset[str], ingest: bool = False
+    cfg: Provider,
+    index_version: str,
+    labels: frozenset[str],
+    latency: Latency,
+    ingest: bool = False,
 ) -> dict:
     lim = cfg.limits
     caps = {
@@ -151,16 +165,23 @@ def capabilities(
             "max_deadline_ms": lim.max_deadline_ms,
             "max_body_bytes": lim.max_body_bytes,
             "max_concurrency": lim.max_concurrency,
+            "model_concurrency": lim.max_concurrency,  # v0.6: one pool, no queue
+            "max_inflight": lim.max_concurrency,
+            "queue_max": 0,
         },
         "supports": {
             "draft": False,
             "as_of": True,
             "include_superseded": True,
             "tags": False,
+            "shed": True,  # 429 busy when every slot is taken
+            "timings": True,
+            "evidence_budget": False,  # v0.5: no budget; V5-13 allows the plain reply
             "score_gated": cfg.low_confidence_score
             is not None,  # v0.4 S12: low_confidence is a boolean
         },
         "p95_ms": None,
+        "latency": latency.snapshot(),
         # the typed scope guard, visible: its actions and how often each rule fired
         "scope": {"enabled": cfg.scope.enabled, "actions": dict(cfg.scope.actions)},
         "scope_hits": scope_hits(),
@@ -170,7 +191,7 @@ def capabilities(
             "queue_max": 0,
             "p50_ms": None,
             "p95_ms": None,
-            "shed_total": 0,
+            "shed_total": latency.sheds,
         },  # fmt: skip
     }
     if ingest:  # synchronous: embedding one document is fast, so a PUT answers 200

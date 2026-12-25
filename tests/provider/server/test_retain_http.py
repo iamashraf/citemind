@@ -16,7 +16,7 @@ QUERY = "late payment fee"
 
 def test_capabilities_publish_the_v04_surface(serve):
     caps = serve().client.request("GET", "/v1/capabilities")[2]
-    assert caps["contract"] == "0.4"
+    assert caps["contract"] == "0.6"
     assert caps["supports"]["as_of"] is True and caps["supports"]["include_superseded"] is True
     assert caps["supports"]["score_gated"] is True  # the fixture config sets low_confidence_score
     assert "supersedes_mode" not in caps["supports"]  # ingest is off: nothing to retain

@@ -14,7 +14,9 @@ from datetime import UTC, date, datetime, timedelta
 from citemind.provider.records import DocumentRecord
 from citemind.provider.snapshot import Snapshot
 
-DOC_ID = re.compile(r"[a-z][a-z0-9-]{0,40}")
+DOC_ID = re.compile(
+    r"[a-z0-9][a-z0-9-]{0,99}"
+)  # the contract pattern; the id names <id>.md in the seed
 DOC_ID_PATTERN = f"^{DOC_ID.pattern}$"  # anchored: a host may use re.search
 RESERVED = ("index", "log", "readme")
 LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}")  # one shape: nothing hides by a stray space

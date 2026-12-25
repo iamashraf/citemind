@@ -155,9 +155,18 @@ def _ground(
         return _none(retriever, cfg, "deadline")
     try:
         k = max(request.max_items, GATE_SPANS) if gate else request.max_items
-        hits = retriever.search(
-            request.query, request.labels, k, remaining, request.include_superseded, request.as_of
-        )
+        started = clock()
+        try:
+            hits = retriever.search(
+                request.query,
+                request.labels,
+                k,
+                remaining,
+                request.include_superseded,
+                request.as_of,
+            )
+        finally:
+            by["retrieve"] = clock() - started
     except DeadlineExceeded:
         return _none(retriever, cfg, "deadline")
     if clock() >= deadline_at:  # a late answer is no answer (S9)
@@ -194,10 +203,13 @@ def _ground(
         hits = kept  # the gate scores only what the scope rules kept
     flagged = bool(notes)  # a scope rule flagged the reply: notes holds only its rules here
     if gate:  # scored outside any retriever state; a scorer error propagates and becomes a 503
+        started = clock()
         try:
             answerable = gate.passes(request.query, hits[:GATE_SPANS], deadline_at - clock())
         except DeadlineExceeded:
             return _none(retriever, cfg, "deadline")
+        finally:
+            by["model"] = clock() - started
         if clock() >= deadline_at:
             return _none(retriever, cfg, "deadline")
         if not answerable:
@@ -242,9 +254,12 @@ def ground(
     deadline_at: float,
     clock: Callable[[], float] = time.monotonic,
     gate: Gate | None = None,
+    by: dict | None = None,
 ) -> dict:
-    """Answer one request and log its outcome for shadow comparison: ids, never the query."""
-    by: dict = {}
+    """Answer one request and log its outcome for shadow comparison: ids, never the query.
+
+    by gets retrieve and model (seconds) for the v0.6 timings; ground leaves it to the caller."""
+    by = {} if by is None else by
     reply = _ground(retriever, request, cfg, deadline_at, clock, gate, by)
     log.info(
         "ground status=%s reason=%s gate=%s scope=%s low=%s ids=%s%s",
