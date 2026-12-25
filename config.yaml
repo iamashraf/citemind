@@ -45,8 +45,8 @@ provider:
   calibrated_model: nomic-embed-text
   # sections also embed their paragraphs, list items and table rows; the server refuses to start otherwise
   calibrated_scheme: subspans-max-v1
-  # keep the embedding model loaded between requests; units are required
-  embed_keep_alive: 30m
+  # embed_keep_alive is unset: every embed call pins nomic-embed-text (keep_alive -1). To let it
+  # unload, set a value with units, such as 30m: a bare number is seconds.
   # vectors survive a restart here, so only changed spans are re-embedded (no document text inside)
   vector_cache_dir: data/provider/cache
   # Typed scope guard (no model, under 1 ms). ON by default, also when this block is absent.

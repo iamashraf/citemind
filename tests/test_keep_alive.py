@@ -47,9 +47,15 @@ def test_warm_up_sends_one_embed_with_keep_alive(ollama):
     assert len(bodies) == 1 and bodies[0]["keep_alive"] == "30m"
 
 
-def test_no_keep_alive_is_not_sent(ollama):
+def test_an_embed_without_keep_alive_pins_the_model_with_minus_one(ollama):
     url, bodies = ollama
     OllamaClient("e", base_url=url).embed(["a"])
+    assert bodies[0]["keep_alive"] == -1  # a number: Ollama reads a negative one as forever
+
+
+def test_a_chat_without_keep_alive_does_not_pin_the_model(ollama):
+    url, bodies = ollama
+    OllamaClient("g", base_url=url).chat([{"role": "user", "content": "hi"}])
     assert "keep_alive" not in bodies[0]
 
 
@@ -63,9 +69,9 @@ def test_warm_up_never_raises_when_ollama_is_down():
     warm_up(OllamaClient("e", base_url="http://127.0.0.1:1", keep_alive="30m"))
 
 
-def test_the_shipped_config_has_a_unit_keep_alive_and_the_span_cap():
+def test_the_shipped_config_leaves_embed_keep_alive_unset_and_has_the_span_cap():
     p = load_config().provider
-    assert p.embed_keep_alive == "30m" and p.limits.max_total_spans == 20_000
+    assert p.embed_keep_alive is None and p.limits.max_total_spans == 20_000
 
 
 def test_the_chat_request_carries_keep_alive_and_unload_sends_zero(ollama):

@@ -70,9 +70,12 @@ class OllamaClient:
         self._http.post("/api/chat", json=body).raise_for_status()
 
     def embed(self, texts: list[str], timeout: float | None = None) -> list[list[float]]:
-        body: dict[str, Any] = {"model": self.model, "input": texts}
-        if self.keep_alive:
-            body["keep_alive"] = self.keep_alive
+        # no setting: -1, a number, which Ollama reads as "keep loaded" (a string needs units)
+        body: dict[str, Any] = {
+            "model": self.model,
+            "input": texts,
+            "keep_alive": self.keep_alive or -1,
+        }
         resp = self._http.post(
             "/api/embed",
             json=body,

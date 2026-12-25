@@ -119,7 +119,7 @@ def test_ollama_embed_request_shape():
     client = OllamaClient("e", transport=httpx.MockTransport(handler))
     assert client.embed(["a", "b"]) == [[1.0, 0.0], [0.0, 1.0]]
     assert seen["path"] == "/api/embed"
-    assert seen["body"] == {"model": "e", "input": ["a", "b"]}
+    assert seen["body"] == {"model": "e", "input": ["a", "b"], "keep_alive": -1}
 
 
 def test_ollama_rejects_a_reply_cut_off_by_the_length_cap():

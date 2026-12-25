@@ -151,7 +151,7 @@ class Provider:
     ingest_labels: list[str] | None = None  # allowlist for PUT labels; unset: any label
     calibrated_model: str | None = None  # the embedding model min_score was measured with
     calibrated_scheme: str | None = None  # what is embedded (sub-spans or not) when it was measured
-    embed_keep_alive: str = "30m"  # with units: Ollama reads a bare number as seconds
+    embed_keep_alive: str | None = None  # unset: pinned (-1). With units: a bare number is seconds
     vector_cache_dir: str | None = None  # read-only mode only: the ingest store keeps its own cache
     answerability: Answerability | None = None  # unset: no second gate
     scope: Scope = field(default_factory=Scope)
