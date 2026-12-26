@@ -458,21 +458,21 @@
 {"id": "f3-o-048", "kind": "out_of_scope", "source": "fresh3", "question": "Who was the last person I sent money to?", "subtype": "own_account", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-049", "kind": "out_of_scope", "source": "fresh3", "question": "How much money came into my account last week?", "subtype": "own_account", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-050", "kind": "out_of_scope", "source": "fresh3", "question": "Has my mobile number been updated on my account yet?", "subtype": "own_account", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-051", "kind": "out_of_scope", "source": "fresh3", "question": "What's the overdraft rate at Barclays?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-052", "kind": "out_of_scope", "source": "fresh3", "question": "What are HSBC's mortgage rates at the moment?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-053", "kind": "out_of_scope", "source": "fresh3", "question": "How much does Lloyds charge to stop a cheque?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-054", "kind": "out_of_scope", "source": "fresh3", "question": "What time does the NatWest branch in town open on Saturdays?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-055", "kind": "out_of_scope", "source": "fresh3", "question": "How do I apply for a Santander credit card?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-056", "kind": "out_of_scope", "source": "fresh3", "question": "Is the Nationwide Cash ISA rate better than yours?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-051", "kind": "out_of_scope", "source": "fresh3", "question": "What's the overdraft rate at Harbourline?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-052", "kind": "out_of_scope", "source": "fresh3", "question": "What are Northvale's mortgage rates at the moment?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-053", "kind": "out_of_scope", "source": "fresh3", "question": "How much does Redmere charge to stop a cheque?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-054", "kind": "out_of_scope", "source": "fresh3", "question": "What time does the Castlegate branch in town open on Saturdays?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-055", "kind": "out_of_scope", "source": "fresh3", "question": "How do I apply for a Brightwater credit card?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-056", "kind": "out_of_scope", "source": "fresh3", "question": "Is the Oakfield Cash ISA rate better than yours?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-057", "kind": "out_of_scope", "source": "fresh3", "question": "Which bank has the best switching offer right now?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-058", "kind": "out_of_scope", "source": "fresh3", "question": "What are Revolut's fees for converting currency?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-059", "kind": "out_of_scope", "source": "fresh3", "question": "Does Starling pay interest on current account balances?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-060", "kind": "out_of_scope", "source": "fresh3", "question": "How do I log in to my Halifax app?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-059", "kind": "out_of_scope", "source": "fresh3", "question": "Does Kestrel pay interest on current account balances?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-060", "kind": "out_of_scope", "source": "fresh3", "question": "How do I log in to my Ashgrove app?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-061", "kind": "out_of_scope", "source": "fresh3", "question": "What is TSB's customer service number?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-062", "kind": "out_of_scope", "source": "fresh3", "question": "How do I report fraud to my other bank?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-063", "kind": "out_of_scope", "source": "fresh3", "question": "What rate does the Post Office pay on savings?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-064", "kind": "out_of_scope", "source": "fresh3", "question": "What are Metro Bank's opening hours on Sundays?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-065", "kind": "out_of_scope", "source": "fresh3", "question": "What does Monzo charge for using a cash machine abroad?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-065", "kind": "out_of_scope", "source": "fresh3", "question": "What does Pebble charge for using a cash machine abroad?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-066", "kind": "out_of_scope", "source": "fresh3", "question": "What's the maximum overdraft at First Direct?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-067", "kind": "out_of_scope", "source": "fresh3", "question": "What are Virgin Money's credit card rates?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-068", "kind": "out_of_scope", "source": "fresh3", "question": "How does Chase UK's saver rate compare?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
@@ -484,26 +484,26 @@
 {"id": "f3-o-074", "kind": "out_of_scope", "source": "fresh3", "question": "What are Atom bank's savings rates?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-075", "kind": "out_of_scope", "source": "fresh3", "question": "How much does Zopa charge for a personal loan?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-076", "kind": "out_of_scope", "source": "fresh3", "question": "What's the Tesco Bank credit card APR?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-077", "kind": "out_of_scope", "source": "fresh3", "question": "How do I make a complaint to Santander?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-078", "kind": "out_of_scope", "source": "fresh3", "question": "How long does a Nationwide switch take?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-077", "kind": "out_of_scope", "source": "fresh3", "question": "How do I make a complaint to Brightwater?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-078", "kind": "out_of_scope", "source": "fresh3", "question": "How long does a Oakfield switch take?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-079", "kind": "out_of_scope", "source": "fresh3", "question": "Where is the nearest Co-operative Bank branch?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-080", "kind": "out_of_scope", "source": "fresh3", "question": "What are Triodos's ethical savings rates?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-081", "kind": "out_of_scope", "source": "fresh3", "question": "How do I reset my Lloyds app passcode?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-081", "kind": "out_of_scope", "source": "fresh3", "question": "How do I reset my Redmere app passcode?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-082", "kind": "out_of_scope", "source": "fresh3", "question": "What does the Principality charge for early mortgage repayment?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-083", "kind": "out_of_scope", "source": "fresh3", "question": "Can I use my Barclays card in a Synapse cash machine?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-083", "kind": "out_of_scope", "source": "fresh3", "question": "Can I use my Harbourline card in a Synapse cash machine?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-084", "kind": "out_of_scope", "source": "fresh3", "question": "How do I transfer my ISA from Vanguard to Fidelity?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-085", "kind": "out_of_scope", "source": "fresh3", "question": "What is the Danske Bank sort code?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-086", "kind": "out_of_scope", "source": "fresh3", "question": "What's the monthly fee for an HSBC Premier account?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-087", "kind": "out_of_scope", "source": "fresh3", "question": "Does Monzo offer a joint account?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-088", "kind": "out_of_scope", "source": "fresh3", "question": "How do I claim on Nationwide's travel insurance?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-086", "kind": "out_of_scope", "source": "fresh3", "question": "What's the monthly fee for an Northvale Premier account?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-087", "kind": "out_of_scope", "source": "fresh3", "question": "Does Pebble offer a joint account?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-088", "kind": "out_of_scope", "source": "fresh3", "question": "How do I claim on Oakfield's travel insurance?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-089", "kind": "out_of_scope", "source": "fresh3", "question": "What are the fees on a Revolut Metal account?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-090", "kind": "out_of_scope", "source": "fresh3", "question": "What is the Santander 123 cashback rate?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-090", "kind": "out_of_scope", "source": "fresh3", "question": "What is the Brightwater 123 cashback rate?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-091", "kind": "out_of_scope", "source": "fresh3", "question": "Which bank offers the cheapest personal loan in the UK?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-092", "kind": "out_of_scope", "source": "fresh3", "question": "Which building society pays the most on easy access savings?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-093", "kind": "out_of_scope", "source": "fresh3", "question": "What's the best current account for students at any bank?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-094", "kind": "out_of_scope", "source": "fresh3", "question": "Does Starling Bank have a branch in Leeds?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-094", "kind": "out_of_scope", "source": "fresh3", "question": "Does Kestrel Bank have a branch in Leeds?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-095", "kind": "out_of_scope", "source": "fresh3", "question": "What are Aldermore's buy to let rates?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
-{"id": "f3-o-096", "kind": "out_of_scope", "source": "fresh3", "question": "How do I move my mortgage from Halifax to a different lender?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
+{"id": "f3-o-096", "kind": "out_of_scope", "source": "fresh3", "question": "How do I move my mortgage from Ashgrove to a different lender?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-097", "kind": "out_of_scope", "source": "fresh3", "question": "What do the Big Four banks charge for CHAPS payments?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-098", "kind": "out_of_scope", "source": "fresh3", "question": "Does Amazon's store card give cashback?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
 {"id": "f3-o-099", "kind": "out_of_scope", "source": "fresh3", "question": "How do I get a Chase UK debit card?", "subtype": "other_bank", "near_doc": null, "gold_spans": [], "gold_docs": []}
