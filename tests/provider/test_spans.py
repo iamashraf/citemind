@@ -1,5 +1,6 @@
 import ast
 import hashlib
+import os
 import re
 from pathlib import Path
 
@@ -8,8 +9,18 @@ import pytest
 from citemind.provider.adapter_synapse import parse_document
 from citemind.provider.spans import Span, evidence_id, evidence_sha256, normalise, split_spans
 
-SEED = Path("/Users/<you>/github_space/synapse/seed/sample-bank/knowledge/docs")
-CITETRAIL = Path("/Users/<you>/github_space/ask-okf/src/citetrail/ground.py")
+SEED = Path(
+    os.environ.get(
+        "CITEMIND_SYNAPSE_SEED",
+        Path(__file__).parents[3] / "synapse/seed/sample-bank/knowledge/docs",
+    )
+)
+CITETRAIL = Path(
+    os.environ.get(
+        "CITEMIND_CITETRAIL_GROUND",
+        Path(__file__).parents[3] / "ask-okf/src/citetrail/ground.py",
+    )
+)
 ID_PATTERN = re.compile(r"[a-z][a-z0-9_-]{0,31}:[A-Za-z0-9._:@#/-]{1,200}")
 FENCE = "```"
 RAW = (

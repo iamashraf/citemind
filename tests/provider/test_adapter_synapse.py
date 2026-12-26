@@ -1,10 +1,16 @@
+import os
 from pathlib import Path
 
 import pytest
 
 from citemind.provider.adapter_synapse import parse_document
 
-SEED = Path("/Users/<you>/github_space/synapse/seed/sample-bank/knowledge/docs")
+SEED = Path(
+    os.environ.get(
+        "CITEMIND_SYNAPSE_SEED",
+        Path(__file__).parents[3] / "synapse/seed/sample-bank/knowledge/docs",
+    )
+)
 needs_seed = pytest.mark.skipif(
     not SEED.is_dir(), reason=f"cross-repo check: synapse seed corpus not found at {SEED}"
 )

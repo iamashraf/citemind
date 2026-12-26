@@ -1,5 +1,6 @@
 import dataclasses
 import logging
+import os
 from pathlib import Path
 
 import numpy as np
@@ -7,7 +8,12 @@ import pytest
 
 from citemind.provider.snapshot import _version, build_snapshot
 
-SEED = Path("/Users/<you>/github_space/synapse/seed/sample-bank/knowledge/docs")
+SEED = Path(
+    os.environ.get(
+        "CITEMIND_SYNAPSE_SEED",
+        Path(__file__).parents[3] / "synapse/seed/sample-bank/knowledge/docs",
+    )
+)
 PUBLIC = frozenset({"public"})
 
 
