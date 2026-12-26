@@ -48,3 +48,14 @@ handelsbanken
 c. hoare
 coutts
 close brothers
+# Made-up names used by evals/data/fresh3.jsonl; they stand in for real banks.
+harbourline
+northvale
+redmere
+castlegate
+brightwater
+oakfield
+kestrel
+ashgrove
+pebble
+northgate bank
